@@ -75,13 +75,14 @@ dialog.full:has(.canvas){width:100vw;max-width:none;height:100dvh;max-height:100
 .canvas .react-flow__edge.dashed .react-flow__edge-path{stroke-dasharray:4 6;opacity:.6}
 .node{width:200px;height:56px;display:flex;align-items:center;padding:4px 12px;border:2px solid var(--acc);border-radius:10px;background:var(--panel2);color:var(--text);font-size:13px;line-height:1.25;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .node span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.node.disponivel{box-shadow:0 0 12px color-mix(in srgb,var(--acc) 45%,transparent)}
-.node.possuida{background:var(--acc);color:var(--on)}
-.node.bloqueada{border-color:var(--line);color:var(--muted)}
+.node.disponivel{border-style:dashed;border-color:color-mix(in srgb,var(--acc) 50%,var(--line))}
+.node.disponivel span{opacity:.6}
+.node.disponivel:hover span,.node.disponivel.found span{opacity:1}
+.node.possuida{background:var(--acc);color:var(--on);font-weight:600;box-shadow:0 0 16px color-mix(in srgb,var(--acc) 55%,transparent)}
 .node.found{outline:3px solid var(--text);outline-offset:3px}
-.flow-title{font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);white-space:pre;cursor:grab}
-.flow-label{font-size:12px;color:var(--muted);white-space:nowrap;cursor:grab}
-.find{position:absolute;z-index:5;top:8px;left:8px;right:8px;max-width:420px;margin:0 auto}
+.flow-title{width:200px;height:34px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);white-space:nowrap;overflow:hidden;cursor:grab}
+.canvas .react-flow__handle{top:50%;left:50%;right:auto;transform:translate(-50%,-50%);min-width:0;min-height:0;width:1px;height:1px;border:0}
+.find{position:absolute;z-index:5;top:8px;left:8px;right:8px;max-width:520px;margin:0 auto}
 .find>div{display:flex;gap:6px}
 .find input{flex:1;min-width:0;min-height:44px}
 .find button{min-height:44px;font-size:13px}
@@ -272,3 +273,25 @@ dialog.pick.closing{animation:pick-out .13s ease-in forwards}
 .test-roll>.icon{color:var(--acc);opacity:.55}
 .test-roll:hover:enabled>.icon{opacity:1}
 .skill.head>.test-roll{font-weight:700;letter-spacing:.05em}
+.flow-root{width:1px;height:1px}
+.find [role=option][aria-selected=true]{background:var(--panel2);color:var(--acc);box-shadow:inset 3px 0 var(--acc)}
+/* arraste livre */
+.free{position:relative;margin-bottom:8px}
+.free>.block{box-sizing:border-box}
+.block.dragging{position:relative;z-index:10;opacity:.85;filter:drop-shadow(0 12px 24px #000a)}
+.bento>.blocks{margin:0}
+/* seção recolhível animada */
+.collapse-head{width:100%;display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;text-align:left;color:inherit;box-shadow:none}
+.collapse-head::before{content:'▸';transition:transform .22s}
+.collapse.open>.collapse-head::before{transform:rotate(90deg)}
+.collapse-body{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .22s ease,opacity .22s,visibility .22s}
+.collapse-body>div{overflow:hidden;min-height:0}
+.collapse.open>.collapse-body{grid-template-rows:1fr;opacity:1;visibility:visible}
+/* hover: só com mouse, para não "grudar" depois de um toque. `scale` não briga com os transform de arraste */
+button,summary,.node{transition:scale .12s,transform .08s,filter .08s}
+@media(hover:hover) and (pointer:fine){
+  button:not(:disabled,:active,.grip,[role=option],.collapse-head,.dice>button,.tile):hover,.node:hover,.cellitem:hover{scale:1.03}
+  button:is(.wide,.grow,.test-roll,.card):not(:disabled,:active):hover{scale:1.02}
+  summary:hover,.collapse-head:hover{filter:brightness(1.25)}
+}
+@media(prefers-reduced-motion:reduce){button,summary,.node,.collapse-body,.collapse-head::before{transition:none}button:hover,.node:hover{scale:none!important}}

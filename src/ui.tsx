@@ -99,6 +99,15 @@ export function Select({ label, value, options, onSave, disabled }: { label: str
     <Picker label={label} value={v} disabled={disabled} onChange={onSave}
       options={[{ value: '', label: '—' }, ...(v && !all.includes(v) ? [v, ...all] : all)]} /></div>;
 }
+/** Seção recolhível com abertura e fechamento animados (altura + fade). */
+export function Collapse({ title, className = '', children }: { title: ReactNode; className?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className={`collapse ${open ? 'open ' : ''}${className}`}>
+    <button type="button" className="collapse-head" aria-expanded={open} onClick={() => setOpen(!open)}>{title}</button>
+    <div className="collapse-body" inert={!open}><div>{children}</div></div>
+  </div>;
+}
+
 export const Card = ({ title, children }: { title?: ReactNode; children: ReactNode }) =>
   <section className="card">{title && <h3>{title}</h3>}{children}</section>;
 

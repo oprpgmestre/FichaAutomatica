@@ -1,95 +1,114 @@
-/** Posições e arestas do canvas de habilidades (puro, sem React). */
+/** Árvore radial de habilidades: galhos saindo de um centro invisível (puro, sem React). */
 export const NODE = { w: 200, h: 56 };
-const GAP = { x: 56, y: 12 }, CLUSTER = 72, ROW_MAX = 1500, HEAD = 40, LABEL = 24;
+export const HUB = { w: 200, h: 34 };
+const RING = 150, GAP = 16, ROOT = 'centro';
 
-export type Placed = { id: string; kind: 'title' | 'label' | 'skill'; x: number; y: number; text: string; it?: any };
-export interface Link { source: string; target: string; dashed?: boolean }
+export type Placed = { id: string; kind: 'root' | 'title' | 'skill'; x: number; y: number; text: string; it?: any };
+export type Link = { source: string; target: string; dashed?: boolean };
 
 const TREES = [
-  ['Classe', 'Classe', '', 'levels'], ['Classe menor', 'Classe menor', '', 'grid'], ['Trilha', 'Trilha', '', 'chain'],
-  ['Profissão', 'Profissão', '', 'grid'], ['Raça', 'Raça', '', 'grid'], ['Truque', 'Truque', '', 'grid'],
-  ['Laço de tripulação', 'Laço de tripulação', '', 'grid'], ['Haki da Observação', 'Haki', 'observação', 'chain'],
-  ['Haki do Armamento', 'Haki', 'armamento', 'chain'], ['Haki do Conquistador', 'Haki', 'conquistador', 'grid'],
-  ['Akuma no Mi', 'Akuma no Mi', '', 'tree']
+  ['Classe', 'Classe', ''], ['Classe menor', 'Classe menor', ''], ['Trilha', 'Trilha', ''], ['Profissão', 'Profissão', ''],
+  ['Raça', 'Raça', ''], ['Truque', 'Truque', ''], ['Laço de tripulação', 'Laço de tripulação', ''],
+  ['Haki da Observação', 'Haki', 'observação'], ['Haki do Armamento', 'Haki', 'armamento'], ['Haki do Conquistador', 'Haki', 'conquistador'],
+  ['Akuma no Mi', 'Akuma no Mi', ''], ['Outras', 'Outras', '']
 ] as const;
 const COTA: Record<string, string> = { 'Classe menor': 'menor', 'Truque': 'truque', 'Profissão': 'extra' };
 
 export const nodeId = (it: { nome: string; origemTexto: string }) => `${it.nome}|${it.origemTexto}`;
 export const isOld = (it: any) => !!it.legado || (it.tipo === 'Classe' && it.nivel == null);
 
-type Cluster = { title: string; nodes: Placed[]; links: Link[] };
-const skill = (it: any, x: number, y: number): Placed => ({ id: nodeId(it), kind: 'skill', x, y, text: it.nome, it });
-
-function grid(list: any[], y0 = 0) {
-  const cols = Math.min(3, Math.ceil(Math.sqrt(list.length)));
-  return list.map((it, i) => skill(it, (i % cols) * (NODE.w + GAP.y), y0 + Math.floor(i / cols) * (NODE.h + GAP.y)));
+/** Cartões da ficha que o banco não explica (ou repetidos) viram o galho "Outras": nada some. */
+export function withOwnCards(items: any[], cards: { row: number; name: string; effect: string; action: string; cost: string; extra: string; origin: string }[]) {
+  const known = new Set(items.filter(i => i.status === 'possuida').map(nodeId));
+  return [...items, ...cards.filter(c => !known.delete(`${c.name}|${c.origin}`)).map(c => ({
+    nome: c.name, efeito: c.effect, acao: c.action, custo: c.cost, extra: c.extra, origemTexto: c.origin,
+    tipo: 'Outras', det: '', status: 'possuida', row: c.row
+  }))];
 }
 
-/** Colunas por nível/estágio. `dashed`: só progressão de nível, sem pré-requisito entre habilidades. */
-function columns(key: string, list: any[], dashed: boolean): Omit<Cluster, 'title'> {
-  const step = (i: any) => isOld(i) ? Infinity : Number(i.tipo === 'Haki' ? i.estagio : i.nivel) || 0;
-  const steps = [...new Set(list.map(step))].sort((a, b) => a - b);
-  const nodes: Placed[] = [], links: Link[] = [];
-  steps.forEach((s, c) => {
-    const x = c * (NODE.w + GAP.x), col = list.filter(i => step(i) === s), id = `${key}#${s}`;
-    const text = s === Infinity ? 'Antigas' : list[0].tipo === 'Haki' ? (s >= 4 ? 'Maestria' : `Estágio ${s}`) : `Nível ${s}`;
-    nodes.push({ id, kind: 'label', x, y: 0, text }, ...col.map((it, r) => skill(it, x, LABEL + r * (NODE.h + GAP.y))));
-    if (!c || s === Infinity) return;
-    if (dashed) links.push({ source: `${key}#${steps[c - 1]}`, target: id, dashed: true });
-    else list.filter(i => step(i) === steps[c - 1]).forEach(a => col.forEach(b => links.push({ source: nodeId(a), target: nodeId(b) })));
-  });
-  return { nodes, links };
+type Twig = { node: Placed; kids: Twig[] };
+const twig = (it: any): Twig => ({ node: { id: it.tipo === 'Outras' ? `${nodeId(it)}#${it.row}` : nodeId(it), kind: 'skill', x: 0, y: 0, text: it.nome, it }, kids: [] });
+const leaves = (t: Twig): number => t.kids.reduce((n, k) => n + leaves(k), 0) || 1;
+
+/** Liga cada habilidade ao seu pré-requisito (nível/estágio anterior ou `pre`); as demais saem do galho. */
+function grow(hub: Twig, type: string, list: any[], links: Link[]) {
+  const link = (a: Twig, b: Twig, dashed?: boolean) => links.push({ source: a.node.id, target: b.node.id, ...(dashed ? { dashed } : {}) });
+  const all = list.map(twig);
+  if (type === 'Akuma no Mi') {
+    const byName = new Map(all.map(t => [t.node.text, t]));
+    for (const t of all) {
+      let parent = byName.get(t.node.it.pre);
+      for (let p = parent, i = 0; p && i <= all.length; p = byName.get(p.node.it.pre), i++) if (p === t) parent = undefined;   // ciclo no banco
+      (parent ?? hub).kids.push(t);
+      link(parent ?? hub, t);
+    }
+    return;
+  }
+  const step = (t: Twig) => isOld(t.node.it) ? Infinity : Number(type === 'Haki' ? t.node.it.estagio : t.node.it.nivel) || 0;
+  const chain = ['Classe', 'Trilha', 'Haki', 'Raça'].includes(type) && all[0].node.it.det !== 'conquistador';
+  const steps = [...new Set(all.map(step))].sort((a, b) => a - b);
+  let previous: Twig[] = [];
+  for (const s of chain ? steps : [0]) {
+    const now = chain ? all.filter(t => step(t) === s) : all;
+    const parents = s === Infinity || !previous.length ? [hub] : previous;
+    now.forEach((t, i) => {
+      parents[i % parents.length].kids.push(t);
+      // Trilha e Haki exigem o passo anterior; Classe e Raça só avançam de nível
+      if (type === 'Trilha') parents.forEach(p => link(p, t)); else link(parents[i % parents.length], t, type === 'Classe' || type === 'Raça');
+    });
+    if (s !== Infinity) previous = now;
+  }
 }
 
-/** Akuma no Mi: filhos à direita do pré-requisito; habilidades soltas embaixo. */
-function tree(list: any[]): Omit<Cluster, 'title'> {
-  const names = new Set(list.map(i => i.nome)), seen = new Set<string>();
-  const nodes: Placed[] = [], links: Link[] = [];
-  let row = 0;
-  const branch = (it: any, depth: number) => {
-    seen.add(it.nome);
-    nodes.push(skill(it, depth * (NODE.w + GAP.x), row * (NODE.h + GAP.y)));
-    const kids = list.filter(k => k.pre === it.nome && !seen.has(k.nome));
-    if (!kids.length) row++;
-    kids.forEach(k => { links.push({ source: nodeId(it), target: nodeId(k) }); branch(k, depth + 1); });
-  };
-  const roots = list.filter(i => !names.has(i.pre));
-  const parents = roots.filter(r => list.some(k => k.pre === r.nome));
-  parents.forEach(r => branch(r, 0));
-  const loose = list.filter(i => !seen.has(i.nome) && !parents.includes(i));
-  nodes.push(...grid(loose, row ? row * (NODE.h + GAP.y) + GAP.x / 2 : 0));
-  return { nodes, links };
+/** Afasta retângulos sobrepostos; `x`/`y` são os centros. */
+function separate(nodes: Placed[]) {
+  const size = (n: Placed) => n.kind === 'skill' ? NODE : HUB;
+  for (let round = 0, moved = true; moved && round < 600; round++) {
+    moved = false;
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j];
+      const ox = (size(a).w + size(b).w) / 2 + GAP - Math.abs(a.x - b.x), oy = (size(a).h + size(b).h) / 2 + GAP - Math.abs(a.y - b.y);
+      if (ox <= 0 || oy <= 0) continue;
+      moved = true;
+      if (ox / NODE.w < oy / NODE.h) { const d = (ox / 2 + .5) * (a.x < b.x ? -1 : 1); a.x += d; b.x -= d; }
+      else { const d = (oy / 2 + .5) * (a.y < b.y || (a.y === b.y && i < j) ? -1 : 1); a.y += d; b.y -= d; }
+    }
+  }
 }
 
 /**
- * Só entram os grupos com ao menos uma habilidade que pode ser pega agora.
- * Laço de tripulação: só as já escolhidas, ou o grupo inteiro com `allCrew`.
+ * Possuídas sempre; das demais, só as que dá para pegar agora.
+ * "Antigas" e Laço de tripulação compráveis só entram quando pedidos.
  */
 export function layout(all: any[], cotas: Record<string, number[]>, showOld: boolean, allCrew = false) {
-  const crew = (i: any) => i.tipo === 'Laço de tripulação';
-  const items = all.filter(i => i.status !== 'fora' && (showOld || !isOld(i)) && (!crew(i) || allCrew || i.status === 'possuida'));
-  const clusters: Cluster[] = [];
-  for (const [title, type, det, mode] of TREES) {
-    const list = items.filter(i => i.tipo === type && (!det || i.det === det));
+  const items = all.filter(i => i.status === 'possuida' || (i.status === 'disponivel' && (showOld || !isOld(i)) && (allCrew || i.tipo !== 'Laço de tripulação')));
+  const seen = new Set<string>(), links: Link[] = [], branches: Twig[] = [];
+  for (const [title, type, det] of TREES) {
+    const list = items.filter(i => i.tipo === type && (!det || i.det === det) && (type === 'Outras' || (!seen.has(nodeId(i)) && !!seen.add(nodeId(i)))));
     const by = ['Profissão', 'Raça', 'Truque', 'Trilha', 'Classe'].includes(type) ? (i: any) => String(i.det) : () => '';
     for (const group of new Set(list.map(by))) {
-      const l = list.filter(i => by(i) === group);
-      if (type !== 'Laço de tripulação' && !l.some(i => i.status === 'disponivel')) continue;
       const quota = COTA[title] && cotas[COTA[title]]?.[1] ? cotas[COTA[title]] : null;
-      const name = [title, group].filter(Boolean).join(' · ') + (quota ? `  ${quota[0]} / ${quota[1]}` : '');
-      const built = mode === 'grid' ? { nodes: grid(l), links: [] } : mode === 'tree' ? tree(l) : columns(title + group, l, mode === 'levels');
-      clusters.push({ title: name, ...built });
+      const text = [title, group].filter(Boolean).join(' · ') + (quota ? `  ${quota[0]} / ${quota[1]}` : '');
+      const hub: Twig = { node: { id: `t:${text}`, kind: 'title', x: 0, y: 0, text }, kids: [] };
+      grow(hub, type, list.filter(i => by(i) === group), links);
+      branches.push(hub);
     }
   }
-  const nodes: Placed[] = [], links: Link[] = [];
-  let x = 0, y = 0, tall = 0;
-  for (const c of clusters) {
-    const w = Math.max(...c.nodes.map(n => n.x)) + NODE.w, h = HEAD + Math.max(...c.nodes.map(n => n.y)) + NODE.h;
-    if (x && x + w > ROW_MAX) { x = 0; y += tall + CLUSTER; tall = 0; }
-    nodes.push({ id: `t:${c.title}`, kind: 'title', x, y, text: c.title }, ...c.nodes.map(n => ({ ...n, x: n.x + x, y: n.y + y + HEAD })));
-    links.push(...c.links);
-    x += w + CLUSTER;
-    tall = Math.max(tall, h);
-  }
-  return { nodes, links };
+  // cada galho recebe uma fatia do círculo proporcional às suas pontas
+  const total = branches.reduce((n, b) => n + leaves(b), 0);
+  const inner = Math.max(RING, total * 9);
+  const nodes: Placed[] = [];
+  const place = (t: Twig, from: number, to: number, depth: number) => {
+    const angle = (from + to) / 2, r = inner + depth * RING;
+    nodes.push({ ...t.node, x: Math.cos(angle) * r * 1.25, y: Math.sin(angle) * r });
+    let a = from;
+    for (const k of t.kids) { const span = (to - from) * leaves(k) / leaves(t); place(k, a, a + span, depth + 1); a += span; }
+  };
+  let angle = -Math.PI / 2;
+  for (const b of branches) { const span = 2 * Math.PI * leaves(b) / total; place(b, angle, angle + span, 0); angle += span; }
+  separate(nodes);
+  // o centro não aparece; é de onde os galhos saem
+  const root: Placed[] = branches.length ? [{ id: ROOT, kind: 'root', x: 0, y: 0, text: '' }] : [];
+  links.unshift(...branches.map(b => ({ source: ROOT, target: b.node.id })));
+  return { nodes: [...root, ...nodes.map(n => { const s = n.kind === 'skill' ? NODE : HUB; return { ...n, x: n.x - s.w / 2, y: n.y - s.h / 2 }; })], links };
 }

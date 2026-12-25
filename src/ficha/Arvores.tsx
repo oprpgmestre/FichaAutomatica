@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { Background, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Modal } from '../ui';
-import { abilityKey, evaluate, noChoice, type Db, type Ficha } from './model';
-import { layout, NODE, type Placed } from './arvoreLayout';
+import { abilityKey, evaluate, noChoice, type Ability, type Db, type Ficha } from './model';
+import { HUB, layout, NODE, withOwnCards, type Placed } from './arvoreLayout';
 
 const cost = (i: any) => [i.acao, i.custo].filter((x: unknown) => x && x !== '-').join(' · ');
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -19,33 +19,39 @@ function Skill({ data }: NodeProps<Node<Data>>) {
     onPointerMove={ev => ev.pointerType !== 'mouse' && clearTimeout(timer.current)}
     onPointerUp={() => clearTimeout(timer.current)} onPointerCancel={stop} onPointerLeave={stop} onContextMenu={ev => ev.preventDefault()}>
     <Handle type="target" position={Position.Left} isConnectable={false} />
-    <span>{it.status === 'possuida' ? '✓ ' : it.status === 'bloqueada' ? '🔒 ' : ''}{it.nome}</span>
+    <span>{it.status === 'possuida' ? '✓ ' : ''}{it.nome}</span>
     <Handle type="source" position={Position.Right} isConnectable={false} />
   </div>;
 }
-function Text({ data }: NodeProps<Node<Data>>) {
-  return <div className={data.kind === 'title' ? 'flow-title' : 'flow-label'}>
+function Title({ data }: NodeProps<Node<Data>>) {
+  return <div className="flow-title">
     <Handle type="target" position={Position.Left} isConnectable={false} />
     {data.text}
     <Handle type="source" position={Position.Right} isConnectable={false} />
   </div>;
 }
-const TYPES = { skill: Skill, title: Text, label: Text };
+function Root() {
+  return <div className="flow-root"><Handle type="source" position={Position.Right} isConnectable={false} /></div>;
+}
+const TYPES = { skill: Skill, title: Title, root: Root };
 
 export const resumo = (e: ReturnType<typeof evaluate>) => `Nível ${String(e.ctx.nivel)}${e.ctx.fruta ? ` · ${e.ctx.pontosSobra} pt de Akuma` : ''}`;
 
 type Status = { error: string; note: string };
-interface MapProps { f: Ficha; db: Db; busy: boolean; status: Status; add?: (key: string) => void }
+/** `own`: ações sobre um cartão que o personagem já tem (usar, levar ao topo, apagar). */
+interface MapProps { f: Ficha; db: Db; busy: boolean; status: Status; add?: (key: string) => void; own?: (card: Ability) => ReactNode }
 
 /** Canvas com busca; usado direto na aba Habilidades e no pop-up da Mesa. */
-export function Mapa({ f, db, busy, status, add }: MapProps) {
+export function Mapa({ f, db, busy, status, add, own }: MapProps) {
   const e = useMemo(() => evaluate(f, db), [f.cards, db]);
   const [old, setOld] = useState(false), [crew, setCrew] = useState(false);
   const [q, setQ] = useState(''), [found, setFound] = useState('');
+  const [active, setActive] = useState(0), [shut, setShut] = useState(false);   // sugestão marcada; lista fechada com Esc
   const [sel, setSel] = useState('');
   const [tip, setTip] = useState<{ it: any; style: CSSProperties }>();
   const flow = useRef<ReactFlowInstance<Node<Data>, Edge>>(null);
-  const map = useMemo(() => layout(e.items, e.res.cotas, old, crew), [e, old, crew]);
+  const items = useMemo(() => withOwnCards(e.items, f.abilities), [e, f.abilities]);
+  const map = useMemo(() => layout(items, e.res.cotas, old, crew), [items, e, old, crew]);
 
   const show = (it: any, el: Element) => {
     const r = el.getBoundingClientRect(), w = Math.min(300, innerWidth - 16);
@@ -55,32 +61,51 @@ export function Mapa({ f, db, busy, status, add }: MapProps) {
   const hide = () => setTip(undefined);
   const nodes: Node<Data>[] = map.nodes.map(n => ({
     id: n.id, type: n.kind, position: { x: n.x, y: n.y }, data: { ...n, found: n.id === found, show, hide },
-    ...(n.kind === 'skill' ? { width: NODE.w, height: NODE.h } : {})
+    width: n.kind === 'skill' ? NODE.w : n.kind === 'title' ? HUB.w : 1, height: n.kind === 'skill' ? NODE.h : n.kind === 'title' ? HUB.h : 1
   }));
   const owned = new Set(map.nodes.filter(n => n.it?.status === 'possuida').map(n => n.id));
-  const edges: Edge[] = map.links.map(l => ({ id: `${l.source}>${l.target}`, ...l, className: l.dashed ? 'dashed' : owned.has(l.source) ? 'on' : '' }));
+  const edges: Edge[] = map.links.map(l => ({ id: `${l.source}>${l.target}`, ...l, type: 'straight', className: l.dashed ? 'dashed' : owned.has(l.source) ? 'on' : '' }));
 
-  const hits = q.trim() ? map.nodes.filter(n => n.kind === 'skill' && norm(n.text).includes(norm(q.trim()))).slice(0, 6) : [];
+  // busca no nome, no efeito e na origem; nome vem primeiro
+  const term = norm(q.trim());
+  const hits = term ? map.nodes.filter(n => n.kind === 'skill' && norm(`${n.text} ${n.it.efeito} ${n.it.origemTexto}`).includes(term))
+    .sort((a, b) => Number(norm(b.text).includes(term)) - Number(norm(a.text).includes(term))).slice(0, 6) : [];
+  const open = !!term && !shut;
+  const keys = (ev: KeyboardEvent<HTMLInputElement>) => {
+    const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
+    if (step) {
+      ev.preventDefault();
+      if (!open) return setShut(false);
+      if (hits.length) setActive((active + step + hits.length) % hits.length);
+    } else if (ev.key === 'Escape' && open) {
+      ev.preventDefault(); ev.stopPropagation();   // fecha só a lista, não o pop-up da Mesa
+      setShut(true);
+    }
+  };
   const focus = (n: Placed) => {
     setFound(n.id); setQ('');
     (document.activeElement as HTMLElement | null)?.blur();
     flow.current?.setCenter(n.x + NODE.w / 2, n.y + NODE.h / 2, { zoom: 1.1, duration: 500 });
   };
 
-  const picked = e.items.find((i: any) => abilityKey(i) === sel);
+  const picked = map.nodes.find(n => n.id === sel)?.it;
+  const card = picked?.status === 'possuida' ? f.abilities.find(a => picked.row ? a.row === picked.row : `${a.name}|${a.origin}` === abilityKey(picked)) : undefined;
   return <>
     <div className="canvas">
-      <form className="find" onSubmit={ev => { ev.preventDefault(); if (hits[0]) focus(hits[0]); }}>
-        <div><input type="search" placeholder="Buscar habilidade" aria-label="Buscar habilidade" value={q} onChange={ev => setQ(ev.target.value)} />
+      <form className="find" onSubmit={ev => { ev.preventDefault(); if (open && hits[active]) focus(hits[active]); }}>
+        <div><input type="search" placeholder="Buscar habilidade" aria-label="Buscar habilidade" value={q} onKeyDown={keys}
+          role="combobox" aria-expanded={open} aria-controls="sugestoes" aria-autocomplete="list" aria-activedescendant={open && hits[active] ? `sugestao-${active}` : undefined}
+          onChange={ev => { setQ(ev.target.value); setActive(0); setShut(false); }} />
           <button type="button" aria-pressed={old} onClick={() => setOld(!old)}>Mostrar antigas</button>
           <button type="button" aria-pressed={crew} onClick={() => setCrew(!crew)}>Todos os laços</button></div>
-        {q.trim() && <ul>{hits.map(n => <li key={n.id}><button type="button" onClick={() => focus(n)}>{n.text} <small>{n.it.tipo}</small></button></li>)}
+        {open && <ul id="sugestoes" role="listbox">{hits.map((n, i) => <li key={n.id} role="presentation"><button type="button" role="option" tabIndex={-1} id={`sugestao-${i}`}
+          aria-selected={i === active} onPointerMove={() => setActive(i)} onClick={() => focus(n)}>{n.text} <small>{n.it.tipo}</small></button></li>)}
           {!hits.length && <li className="chip">Nada no mapa com esse nome.</li>}</ul>}
       </form>
       {!map.nodes.length && <p className="empty chip">{e.items.some((i: any) => i.status !== 'fora')
-        ? 'Nada para pegar agora.' : 'Nenhuma habilidade disponível. Defina classe, raça e profissão em Evolução ▸ Escolhas.'}</p>}
-      <ReactFlow nodes={nodes} edges={edges} nodeTypes={TYPES} forceColorMode="dark" onInit={i => { flow.current = i; }}
-        defaultViewport={{ x: 16, y: innerWidth < 600 ? 124 : 76, zoom: innerWidth < 600 ? .75 : 1 }} minZoom={.15} maxZoom={2}
+        ? 'Nada para mostrar agora.' : 'Nenhuma habilidade disponível. Defina classe, raça e profissão em Evolução ▸ Escolhas.'}</p>}
+      <ReactFlow nodes={nodes} edges={edges} nodeTypes={TYPES} forceColorMode="dark" onInit={i => { flow.current = i; }} fitView fitViewOptions={{ minZoom: .35, maxZoom: 1 }}
+        minZoom={.1} maxZoom={2}
         nodesDraggable={false} nodesConnectable={false} nodesFocusable edgesFocusable={false}
         onNodeClick={(_, n) => { if (n.data.it) { hide(); setSel(n.id); } }} onMoveStart={hide}>
         <Background gap={24} />
@@ -98,7 +123,8 @@ export function Mapa({ f, db, busy, status, add }: MapProps) {
       {picked.extra && picked.extra !== '-' && <p className="pre chip">{String(picked.extra)}</p>}
       {picked.motivo && <p className="warn">{picked.motivo}</p>}
       {status.error && <p className="error" role="alert">{status.error}</p>}
-      {add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => add(abilityKey(picked))}>
+      {status.note && <p className="note" role="status">{status.note}</p>}
+      {card && own ? own(card) : add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => add(abilityKey(picked))}>
         {picked.status === 'possuida' ? 'Já escolhida' : busy ? 'Gravando…' : 'Escolher'}</button>}
     </Modal>}
   </>;

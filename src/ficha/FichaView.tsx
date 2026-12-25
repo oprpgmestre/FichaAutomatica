@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { appRows, saveAppRows, type Grid, type Value } from '../google/sheets';
 import { Blocks, useLayout, type Block } from '../blocks';
 import { useSheet } from '../useSheet';
-import { Card, Field, Select, useDelta, NumberInput, Picker } from '../ui';
+import { Card, Field, Select, useDelta, NumberInput, Picker, Collapse } from '../ui';
 import { expressao } from '../mesa/model';
 import { showRoll } from '../Dice';
 import { Icon, type IconName } from '../icons';
@@ -70,11 +70,10 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
       </div>
       <nav className="tabs">{TABS.map(t => <button key={t} aria-current={t === tab} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} />{t}</button>)}</nav>
     </header>
-    <details className={pending.length ? 'warn' : 'chip'}>
-      <summary>{pending.length ? `⚠ ${pending.length} pendência(s)` : '✓ Ficha em ordem'}</summary>
+    <Collapse className={pending.length ? 'warn' : 'chip'} title={pending.length ? `⚠ ${pending.length} pendência(s)` : '✓ Ficha em ordem'}>
       {pending.map(p => <p key={p}>{p}</p>)}
       <button onClick={() => run(() => updatePending(id))}>Verificar ficha</button>
-    </details>
+    </Collapse>
     {error && <p className="error" role="alert">{error}</p>}
     {note && <p className="note" role="status">{note}</p>}
 
@@ -137,10 +136,7 @@ function Jogo({ id, f, db, set, run }: Ctx) {
   return <>
     {editing && <Picker className="wide" label="Fixar nota ou texto" value="" placeholder="＋ Fixar nota ou área de texto aqui…" onChange={v => update({ x: [...pins, v] })}
       options={Object.entries(pinnable).filter(([k]) => !pins.includes(k)).map(([k, v]) => ({ value: k, label: String(v.label) }))} />}
-    <div className="bento">
-      <Blocks screen="jogo" items={vitals} />
-      <Blocks screen="jogo" items={items.filter(i => !vitals.includes(i))} />
-    </div>
+    <Blocks screen="jogo" items={items.map(i => ({ ...i, col: vitals.includes(i) ? 0 : 1 }))} />
   </>;
 }
 

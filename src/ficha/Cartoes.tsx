@@ -10,29 +10,16 @@ const LABEL = { name: 'Nome', desc: 'Descrição', efeito: 'Efeito', especial: '
 const has = (q: string, ...t: string[]) => t.join(' ').toLowerCase().includes(q.toLowerCase());
 
 export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
-  const [q, setQ] = useState('');
   const e = useMemo(() => evaluate(f, db), [f.cards, db]);
   const free = useMemo(() => noChoice(e).length, [e]);
   return <>
     <p className="chip">{resumo(e)}</p>
-    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key))} />
+    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key))} own={a => <div className="bar">
+      <button className="primary" disabled={busy} onClick={() => run(() => useAbility(id, f, a))}>Usar</button>
+      <button disabled={busy} onClick={() => run(() => moveToTop(id, 'hab', a.row, a.name))}>Levar ao topo</button>
+      <button className="danger" disabled={busy} onClick={() => confirm(`Apagar a habilidade "${a.name}"?`) && run(() => deleteCard(id, 'hab', a.row, a.name))}>Apagar</button>
+    </div>} />
     {free > 0 && <button className="wide" disabled={busy} onClick={() => run(() => addAllNoChoice(id))}>{busy ? 'Gravando…' : `Pegar todas sem escolha (${free})`}</button>}
-    <h3>Minhas habilidades</h3>
-    <input className="wide" type="search" placeholder="Pesquisar habilidade" value={q} onChange={e => setQ(e.target.value)} />
-    {!f.abilities.length && <p className="chip">Nenhuma habilidade. Toque em uma no mapa para escolher.</p>}
-    <div className="bento auto">
-    {f.abilities.filter(a => has(q, a.name, a.effect, a.origin)).map(a => <details className="card" key={a.row}>
-      <summary><b>{a.name}</b> <span className="chip">{[a.action, a.cost].filter(x => x && x !== '-').join(' · ')}</span></summary>
-      <p className="pre">{a.effect}</p>
-      {a.extra && a.extra !== '-' && <p className="pre chip">{a.extra}</p>}
-      <p className="chip">{a.origin}</p>
-      <div className="bar">
-        <button className="primary" onClick={() => run(() => useAbility(id, f, a))}>Usar</button>
-        <button onClick={() => run(() => moveToTop(id, 'hab', a.row, a.name))}>Levar ao topo</button>
-        <button className="danger" onClick={() => confirm(`Apagar a habilidade "${a.name}"?`) && run(() => deleteCard(id, 'hab', a.row, a.name))}>Apagar</button>
-      </div>
-    </details>)}
-    </div>
   </>;
 }
 
