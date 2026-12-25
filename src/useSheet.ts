@@ -18,12 +18,18 @@ export function useSheet<T>(key: string, load: () => Promise<T>, onSession: () =
   }, [onSession]);
 
   const refresh = useCallback(async (keepError = false) => {
-    if (writing.current) return;
+    if (writing.current) return false;
     const mine = ++gen.current;
     setBusy(true);
-    try { const d = await fn.current(); if (mine === gen.current) { setData(d); if (!keepError) setError(''); } }
+    try {
+      const d = await fn.current();
+      if (mine !== gen.current) return false;
+      setData(d); if (!keepError) setError('');
+      return true;
+    }
     catch (e) { if (mine === gen.current) fail(e); }
     finally { if (mine === gen.current) setBusy(false); }
+    return false;
   }, [fail]);
 
   const save = useCallback(async (optimistic: (d: T) => T, send: () => Promise<void>) => {

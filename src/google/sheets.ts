@@ -10,7 +10,15 @@ export class ConflictError extends Error {}
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 export const RETRY = { baseMs: 800 };
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+/** o indicador "Salvando…" escuta todas as gravações */
+export const activity = { on: (_active: boolean) => {} };
+async function call<T>(path: string, body?: unknown, retry = true): Promise<T> {
+  if (!body) return request<T>(path, body, retry);
+  activity.on(true);
+  try { return await request<T>(path, body, retry); } finally { activity.on(false); }
+}
+
+async function request<T>(path: string, body?: unknown, retry = true): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(API + path, {
       method: body ? 'POST' : 'GET',
@@ -20,8 +28,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     });
     if (res.ok) return res.json();
     if (res.status === 401) { clearToken(); throw new SessionError('Sessão expirada. Entre novamente.'); }
-    // só leituras e gravações de valores passam por aqui: repetir é seguro
-    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+    // estrutura (inserir linhas/abas) não é repetível: retry = false
+    if ((res.status === 429 || res.status >= 500) && retry && attempt < 3) {
       await new Promise(r => setTimeout(r, RETRY.baseMs * 2 ** attempt));
       continue;
     }
@@ -51,21 +59,51 @@ export async function read(id: string, ranges: string[]): Promise<Grid[]> {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+/** Todas as gravações passam por uma única fila. */
+export function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  const job = queue.then(fn);
+  queue = job.catch(() => {});
+  return job;
+}
+
+export const batch = (id: string, requests: object[]) => call<any>(`${id}:batchUpdate`, { requests }, false);
+export const grid = (id: string, range: string, fields: string) =>
+  call<any>(`${id}?ranges=${encodeURIComponent(range)}&fields=${encodeURIComponent(fields)}`);
+
+export interface Tab { sheetId: number; rows: number; widths: number[] }
+export async function tabs(id: string): Promise<Record<string, Tab>> {
+  const r = await call<any>(`${id}?fields=sheets(properties(sheetId,title,gridProperties.rowCount),data.columnMetadata.pixelSize)`);
+  return Object.fromEntries(r.sheets.map((s: any) => [s.properties.title, {
+    sheetId: s.properties.sheetId, rows: s.properties.gridProperties?.rowCount ?? 1000,
+    widths: (s.data?.[0]?.columnMetadata ?? []).map((c: any) => c.pixelSize ?? 100)
+  }]));
+}
+
+/** Abas próprias do app (App_*): criadas na primeira gravação. */
+export async function appRows(id: string, tab: string): Promise<Grid> {
+  const t = await tabs(id);
+  return t[tab] ? (await read(id, [`${tab}!A2:F`]))[0] : [];
+}
+export const saveAppRows = (id: string, tab: string, header: string[], change: (rows: Grid) => Grid) => enqueue(async () => {
+  if (!(await tabs(id))[tab]) await batch(id, [{ addSheet: { properties: { title: tab } } }]);
+  const [old] = await read(id, [`${tab}!A2:F`]);
+  const next = change(old.map(r => [...r]));
+  const blank = Array.from({ length: Math.max(0, old.length - next.length) }, () => header.map(() => ''));
+  const data = [header, ...next.map(r => header.map((_, i) => r[i] ?? '')), ...blank];
+  await call(`${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: [{ range: `${tab}!A1`, values: data }] });
+});
 
 /**
  * Relê as células e só grava se ainda tiverem o valor que o usuário viu.
  * Gravações entram em fila. RAW: texto nunca vira fórmula.
  */
 export function write(id: string, cells: Cell[]): Promise<void> {
-  const job = queue.then(async () => {
+  return enqueue(async () => {
     const now = await read(id, cells.map(c => c.range));
     if (cells.some((c, i) => (now[i][0]?.[0] ?? '') !== c.expected))
       throw new ConflictError('Esse valor mudou na planilha. Atualizei a tela; confira e tente de novo.');
-    await call(`${id}/values:batchUpdate`, {
-      valueInputOption: 'RAW',
-      data: cells.map(c => ({ range: c.range, values: [[c.next]] }))
-    });
+    await put(id, cells.map(c => ({ range: c.range, values: [[c.next]] })));
   });
-  queue = job.catch(() => {});
-  return job;
 }
+export const put = (id: string, data: { range: string; values: Grid }[]) =>
+  call<void>(`${id}/values:batchUpdate`, { valueInputOption: 'RAW', data });
