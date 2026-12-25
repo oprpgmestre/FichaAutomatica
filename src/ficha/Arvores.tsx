@@ -32,20 +32,20 @@ function Text({ data }: NodeProps<Node<Data>>) {
 }
 const TYPES = { skill: Skill, title: Text, label: Text };
 
-interface Props {
-  f: Ficha; db: Db; busy: boolean; status: { error: string; note: string };
-  close: () => void; add?: (key: string) => void; addAll?: () => void;
-}
+export const resumo = (e: ReturnType<typeof evaluate>) => `Nível ${String(e.ctx.nivel)}${e.ctx.fruta ? ` · ${e.ctx.pontosSobra} pt de Akuma` : ''}`;
 
-export function Arvores({ f, db, busy, status, close, add, addAll }: Props) {
-  const e = useMemo(() => evaluate(f, db), [f, db]);
-  const [old, setOld] = useState(false);
+type Status = { error: string; note: string };
+interface MapProps { f: Ficha; db: Db; busy: boolean; status: Status; add?: (key: string) => void }
+
+/** Canvas com busca; usado direto na aba Habilidades e no pop-up da Mesa. */
+export function Mapa({ f, db, busy, status, add }: MapProps) {
+  const e = useMemo(() => evaluate(f, db), [f.cards, db]);
+  const [old, setOld] = useState(false), [crew, setCrew] = useState(false);
   const [q, setQ] = useState(''), [found, setFound] = useState('');
   const [sel, setSel] = useState('');
   const [tip, setTip] = useState<{ it: any; style: CSSProperties }>();
   const flow = useRef<ReactFlowInstance<Node<Data>, Edge>>(null);
-  const free = addAll ? noChoice(e).length : 0;
-  const map = useMemo(() => layout(e.items, e.res.cotas, old), [e, old]);
+  const map = useMemo(() => layout(e.items, e.res.cotas, old, crew), [e, old, crew]);
 
   const show = (it: any, el: Element) => {
     const r = el.getBoundingClientRect(), w = Math.min(300, innerWidth - 16);
@@ -68,23 +68,19 @@ export function Arvores({ f, db, busy, status, close, add, addAll }: Props) {
   };
 
   const picked = e.items.find((i: any) => abilityKey(i) === sel);
-  const title = `Habilidades · Nível ${String(e.ctx.nivel)}${e.ctx.fruta ? ` · ${e.ctx.pontosSobra} pt de Akuma` : ''}`;
-  return <Modal title={title} wide onClose={close}>
-    {addAll && <button className="primary" disabled={busy || !free} onClick={addAll}>{busy ? 'Gravando…' : free ? `Pegar todas sem escolha (${free})` : 'Nada sem escolha'}</button>}
-    {status.error && <p className="error" role="alert">{status.error}</p>}
-    {status.note && <p className="note" role="status">{status.note}</p>}
-    {e.res.pendencia && <p className="warn">{e.res.pendencia}</p>}
+  return <>
     <div className="canvas">
       <form className="find" onSubmit={ev => { ev.preventDefault(); if (hits[0]) focus(hits[0]); }}>
         <div><input type="search" placeholder="Buscar habilidade" aria-label="Buscar habilidade" value={q} onChange={ev => setQ(ev.target.value)} />
-          <button type="button" aria-pressed={old} onClick={() => setOld(!old)}>Mostrar antigas</button></div>
+          <button type="button" aria-pressed={old} onClick={() => setOld(!old)}>Mostrar antigas</button>
+          <button type="button" aria-pressed={crew} onClick={() => setCrew(!crew)}>Todos os laços</button></div>
         {q.trim() && <ul>{hits.map(n => <li key={n.id}><button type="button" onClick={() => focus(n)}>{n.text} <small>{n.it.tipo}</small></button></li>)}
           {!hits.length && <li className="chip">Nada no mapa com esse nome.</li>}</ul>}
       </form>
       {!map.nodes.length && <p className="empty chip">{e.items.some((i: any) => i.status !== 'fora')
         ? 'Nada para pegar agora.' : 'Nenhuma habilidade disponível. Defina classe, raça e profissão em Evolução ▸ Escolhas.'}</p>}
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={TYPES} forceColorMode="dark" onInit={i => { flow.current = i; }}
-        defaultViewport={{ x: 16, y: 76, zoom: innerWidth < 600 ? .75 : 1 }} minZoom={.15} maxZoom={2}
+        defaultViewport={{ x: 16, y: innerWidth < 600 ? 124 : 76, zoom: innerWidth < 600 ? .75 : 1 }} minZoom={.15} maxZoom={2}
         nodesDraggable={false} nodesConnectable={false} nodesFocusable edgesFocusable={false}
         onNodeClick={(_, n) => { if (n.data.it) { hide(); setSel(n.id); } }} onMoveStart={hide}>
         <Background gap={24} />
@@ -105,5 +101,19 @@ export function Arvores({ f, db, busy, status, close, add, addAll }: Props) {
       {add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => add(abilityKey(picked))}>
         {picked.status === 'possuida' ? 'Já escolhida' : busy ? 'Gravando…' : 'Escolher'}</button>}
     </Modal>}
+  </>;
+}
+
+interface Props extends MapProps { close: () => void; addAll?: () => void }
+
+export function Arvores({ close, addAll, ...map }: Props) {
+  const { f, db, busy, status } = map;
+  const e = evaluate(f, db), free = addAll ? noChoice(e).length : 0;
+  return <Modal title={`Habilidades · ${resumo(e)}`} wide onClose={close}>
+    {addAll && <button className="primary" disabled={busy || !free} onClick={addAll}>{busy ? 'Gravando…' : free ? `Pegar todas sem escolha (${free})` : 'Nada sem escolha'}</button>}
+    {status.error && <p className="error" role="alert">{status.error}</p>}
+    {status.note && <p className="note" role="status">{status.note}</p>}
+    {e.res.pendencia && <p className="warn">{e.res.pendencia}</p>}
+    <Mapa {...map} />
   </Modal>;
 }

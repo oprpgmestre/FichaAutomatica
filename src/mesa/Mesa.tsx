@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { appRows, enqueue, saveAppRows, sheetId } from '../google/sheets';
 import { useSheet } from '../useSheet';
-import { Card, Field, Modal, Select, rollDetail, useDelta, type Rolled } from '../ui';
+import { Card, Field, Modal, Picker, Select, rollDetail, useDelta, type Rolled } from '../ui';
 import { showRoll } from '../Dice';
+import { logRolls, onLogged, readRolls, toRoll, type Roll } from '../rollLog';
 import { Arvores } from '../ficha/Arvores';
 import { addAbility, addAllNoChoice, loadDb, loadFicha } from '../ficha/model';
 import * as M from './model';
@@ -62,6 +63,7 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
       <button onClick={() => setManage(true)}>⚙ Gerenciar</button></header>
     {error && <p className="error" role="alert">{error}</p>}
     {note && <p className="note" role="status">{note}</p>}
+    <Historico ids={[id, ...registros.map(r => String(r.id)).filter(x => sheetId(x))]} />
     {blocos.length > 1 && <div className="chips">{blocos.map(g => <button key={g} aria-pressed={!hidden.includes(g)}
       onClick={() => setHidden(hidden.includes(g) ? hidden.filter(x => x !== g) : [...hidden, g])}>{g}</button>)}</div>}
     {!registros.length && <p>Nenhum personagem na mesa. Adicione fichas em Gerenciar.</p>}
@@ -85,9 +87,8 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
             {[0, 1].map(i => {
               const p = escolha(rid)[i], t = M.teste(r, p, nivelMaior);
               return <div className="test" key={i}>
-                <select aria-label={`Teste ${i + 1}`} value={p} onChange={e => escolher(rid, i, e.target.value)}>
-                  {M.PERICIAS.map(([n]) => <option key={n}>{n}</option>)}</select>
-                <button onClick={() => showRoll(`${r.nome} · ${p}`, t)}>{t}</button>
+                <Picker label={`Teste ${i + 1}`} value={p} options={M.PERICIAS.map(([n]) => n)} onChange={v => escolher(rid, i, v)} />
+                <button onClick={() => showRoll(`${r.nome} · ${p}`, t, { id, who: String(r.nome), what: p })}>{t}</button>
               </div>;
             })}
             <div className="bar">
@@ -105,6 +106,29 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
   </section>;
 }
 
+/** 5 últimas rolagens da mesa e das fichas; relê a cada minuto com a tela visível. */
+function Historico({ ids }: { ids: string[] }) {
+  const [list, setList] = useState<Roll[]>();
+  const [tick, setTick] = useState(0);
+  const key = ids.join();
+  useEffect(() => {
+    let live = true;
+    const load = () => void readRolls(key.split(',')).then(r => live && setList(r));
+    load();
+    const off = onLogged(load), every = setInterval(() => document.hidden || load(), 60_000);
+    return () => { live = false; off(); clearInterval(every); };
+  }, [key, tick]);
+  const time = (at: string) => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return <details className="card history">
+    <summary><b>🎲 Últimas rolagens</b> <span className="chip">{list?.[0] ? `${list[0].who}: ${list[0].result}` : ''}</span></summary>
+    {!list && <p className="chip">Carregando…</p>}
+    {list?.length === 0 && <p className="chip">Nenhuma rolagem registrada ainda.</p>}
+    <ol>{list?.map(r => <li key={r.at + r.who + r.what}>
+      <b>{String(r.result)}</b><span>{r.who || 'Sem nome'}<small>{r.what}</small></span><time dateTime={r.at}>{time(r.at)}</time></li>)}</ol>
+    <button onClick={() => setTick(tick + 1)}>⟳ Atualizar</button>
+  </details>;
+}
+
 /** Cabeçalho do grupo com teste para todos de uma vez. */
 function GroupHeader({ g, membros, nivelMaior, mesa, run, busy }: { g: string; membros: M.Registro[]; nivelMaior: number; mesa: string; run: Run; busy: boolean }) {
   const [rolls, setRolls] = useState<(Rolled & { nome: string })[]>();
@@ -114,8 +138,12 @@ function GroupHeader({ g, membros, nivelMaior, mesa, run, busy }: { g: string; m
   return <>
     <h3 className="group">{g} <span className="pill">{membros.length}</span></h3>
     {membros.length > 0 && <details><summary className="chip">Ações do grupo</summary>
-      <div className="test"><select aria-label={`Teste do grupo ${g}`} value={p} onChange={e => setP(e.target.value)}>{M.PERICIAS.map(([n]) => <option key={n}>{n}</option>)}</select>
-        <button onClick={() => setRolls(membros.map(r => ({ nome: String(r.nome), ...rollDetail(M.teste(r, p, nivelMaior)) })))}>Rolar todos</button></div>
+      <div className="test"><Picker label={`Teste do grupo ${g}`} value={p} options={M.PERICIAS.map(([n]) => n)} onChange={setP} />
+        <button onClick={() => {
+          const all = membros.map(r => { const expr = M.teste(r, p, nivelMaior); return { nome: String(r.nome), expr, ...rollDetail(expr) }; });
+          setRolls(all);
+          void logRolls(mesa, all.map(x => toRoll(x.nome, `${p} (${x.expr})`, x)));
+        }}>Rolar todos</button></div>
       {rolls?.map((x, i) => <p key={i} className={x.crit ? 'roll crit' : x.fumble ? 'roll fumble' : 'roll'}>
         🎲 {x.nome}: <b>{x.total}</b> <span className="chip">{x.detail}</span>{x.crit && ' · CRÍTICO!'}{x.fumble && ' · FALHA CRÍTICA'}</p>)}
       <form className="test" onSubmit={e => { e.preventDefault(); run(() => M.alterarStatus(mesa, fichas, M.interpretar(cmd))); setCmd(''); }}>
@@ -153,11 +181,12 @@ function Personagem({ mesa, r, grupos, run, busy, error, note, close }: Pop & { 
 }
 
 function Gerenciar({ mesa, data, run, busy, error, note, close }: Pop & { data: M.Mesa }) {
+  const [grupo, setGrupo] = useState('');
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const d = new FormData(e.currentTarget);
     run(() => M.cadastrar(mesa, String(d.get('link')), String(d.get('grupo'))));
-    e.currentTarget.reset();
+    e.currentTarget.reset(); setGrupo('');
   };
   const create = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -171,7 +200,7 @@ function Gerenciar({ mesa, data, run, busy, error, note, close }: Pop & { data: 
     {note && <p className="note" role="status">{note}</p>}
     <Card title="Adicionar personagem"><form onSubmit={add}>
       <input className="wide" name="link" required placeholder="Link da ficha" aria-label="Link da ficha" />
-      <select className="wide" name="grupo" aria-label="Grupo"><option value="">Sem grupo</option>{data.grupos.map(g => <option key={g}>{g}</option>)}</select>
+      <Picker className="wide" name="grupo" label="Grupo" value={grupo} onChange={setGrupo} options={[{ value: '', label: 'Sem grupo' }, ...data.grupos]} />
       <button className="primary wide" disabled={busy}>Adicionar</button></form></Card>
     <Card title="Grupos">
       {data.grupos.map(g => <div className="test" key={g}>
@@ -182,7 +211,7 @@ function Gerenciar({ mesa, data, run, busy, error, note, close }: Pop & { data: 
     </Card>
     <Card title="Ajustes">
       <Select label="Atualizar fichas a cada (min, 0 = desligado)" value={data.intervalo} options={[0, 1, 5, 10, 15, 30]} onSave={v => cfg('B8', Number(v))} />
-      <Field label="Nível em que o atributo passa a rolar d6" type="number" value={data.nivelMaior} onSave={v => cfg('B9', Number(v) || 10)} />
+      <Field label="Nível em que o atributo passa a rolar d6" type="number" delay={800} value={data.nivelMaior} onSave={v => cfg('B9', Number(v) || 10)} />
       <p className="chip">Para o gatilho da própria planilha usar o novo intervalo, rode 🎲 Mestre ▸ Aplicar intervalo nela.</p>
     </Card>
   </Modal>;

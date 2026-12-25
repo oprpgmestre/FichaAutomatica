@@ -29,7 +29,7 @@ textarea{padding:10px 12px;resize:vertical}
 .card h3{margin:0 0 8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
 .card summary{cursor:pointer;min-height:28px}
 .field{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
-.field span{font-size:12px;color:var(--muted)}
+.field>span{font-size:12px;color:var(--muted)}
 .tabs{display:flex;gap:4px;overflow-x:auto;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
 .tabs button{flex:none}
 .sub{position:static}
@@ -68,7 +68,7 @@ dialog::backdrop{background:#000a}
 dialog.full[open] .sheet:has(.canvas){height:100%;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}
 dialog.full:has(.canvas){width:100vw;max-width:none;height:100dvh;max-height:100dvh;border-radius:0;border:0;overflow:hidden}
 .sheet>.bar h2{min-width:0}
-.canvas{position:relative;flex:1;min-height:240px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.canvas{position:relative;isolation:isolate;flex:1;min-height:240px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .canvas .react-flow{--xy-background-color:var(--bg);--xy-edge-stroke:var(--muted);--xy-edge-stroke-width:2}
 .canvas .react-flow__handle{opacity:0;pointer-events:none}
 .canvas .react-flow__edge.on .react-flow__edge-path{stroke:var(--acc)}
@@ -108,7 +108,7 @@ main:has(.mesa){max-width:1200px}
 .res .meter{grid-column:auto;height:8px}
 .test{display:flex;gap:6px;margin:4px 0}
 .test select,.test input{flex:1;min-width:0}
-.test button{min-width:110px}
+.test>button:not(.picker){min-width:110px}
 .quick{display:grid;grid-template-columns:1fr 44px 44px;gap:6px;align-items:center;margin-bottom:4px}
 .quick button{padding:0}
 .mesa>header{flex-wrap:wrap}.mesa>header h2{flex:1 1 200px}
@@ -216,3 +216,59 @@ main:has(.ficha){max-width:1200px}
 .slot.over{border-style:solid;border-color:var(--acc);background:color-mix(in srgb,var(--acc) 22%,var(--panel));transform:scale(1.04)}
 .snap{position:relative;z-index:4;margin:2px;border:2px dashed var(--acc);border-radius:8px;background:color-mix(in srgb,var(--acc) 22%,transparent);pointer-events:none}
 .snap.no{border-color:var(--red);background:color-mix(in srgb,var(--red) 22%,transparent)}
+/* entrada e início */
+.login{min-height:92dvh;display:grid;place-items:center}
+.login .card{width:min(360px,100%);box-sizing:border-box;text-align:center;padding:28px 22px;border-color:color-mix(in srgb,var(--acc) 55%,var(--line));box-shadow:0 0 0 4px var(--bg),0 0 0 5px var(--line),0 18px 50px #0008}
+.login img{border-radius:20px}
+.login h1,.home h1{margin:10px 0 2px;color:var(--acc);letter-spacing:.08em;text-transform:uppercase;font-size:22px}
+.google{width:100%;min-height:48px;margin-top:14px;display:flex;gap:8px;align-items:center;justify-content:center;font-weight:600;border-color:var(--acc)}
+.home{max-width:560px;margin:0 auto}
+.home h1{text-align:center;margin-bottom:14px}
+.home .bar button{min-height:48px}
+.saved{display:flex;gap:6px;align-items:stretch;margin-bottom:8px}
+.saved .card{margin:0;text-align:left;min-height:52px;min-width:0;overflow-wrap:anywhere}
+.saved>button:last-child{min-width:44px}
+.ficha .canvas{flex:none;height:clamp(320px,62dvh,720px);margin-bottom:8px}
+@media(max-width:599px){.find>div{flex-wrap:wrap}.find input{flex:1 0 100%}.find>div>button{flex:1}}
+/* dropdown próprio e escolhas */
+.picker{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;min-width:0;padding:0 12px;text-align:left;background:var(--panel2)}
+.picker>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.picker::after{content:'▾';color:var(--acc);transition:transform .15s}
+.picker[aria-expanded=true]::after{transform:rotate(180deg)}
+.test .picker{flex:1}
+dialog.pick{position:fixed;margin:0;padding:6px;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--acc) 55%,var(--line));border-radius:12px;background:var(--panel);box-shadow:0 14px 40px #000b;overflow-y:auto;transform-origin:top;animation:pick-in .16s ease-out}
+dialog.pick::backdrop{background:#0003}
+dialog.pick.closing{animation:pick-out .13s ease-in forwards}
+.pick [role=option]{display:block;width:100%;min-height:44px;text-align:left;border:0;background:none}
+.pick [role=option]:hover,.pick [role=option]:focus-visible{background:var(--panel2)}
+.pick [role=option][aria-selected=true]{color:var(--acc);box-shadow:inset 3px 0 var(--acc)}
+@keyframes pick-in{from{opacity:0;transform:translateY(-6px) scale(.96)}}
+@keyframes pick-out{to{opacity:0;transform:translateY(-6px) scale(.96)}}
+@media(max-width:599px){dialog.pick{inset:auto 8px 8px;width:auto;max-width:none;max-height:60dvh;transform-origin:bottom}
+@keyframes pick-in{from{opacity:0;transform:translateY(24px)}}
+@keyframes pick-out{to{opacity:0;transform:translateY(24px)}}}
+@media(prefers-reduced-motion:reduce){dialog.pick,.picker::after{animation-duration:.01s!important;transition:none}}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px;align-items:start}
+.choices>.field{margin:0}
+.choice.wide{grid-column:1/-1;margin:0;width:auto}
+.choice{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.choice h4{display:flex;align-items:center;gap:6px;margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--acc)}
+.choice .picker{background:var(--panel)}
+.choice .chips{margin:0}
+.choice p{white-space:pre-line;margin:4px 0 0;overflow-wrap:anywhere}
+.bar>.die-value{min-width:76px}
+/* histórico de rolagens */
+.history{margin-bottom:8px}
+.history summary{min-height:32px;cursor:pointer}
+.history ol{list-style:none;margin:6px 0;padding:0}
+.history li{display:grid;grid-template-columns:minmax(52px,auto) 1fr auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.history li>b{color:var(--acc);font-size:18px;max-width:96px;line-height:1.1}
+.history li span{min-width:0;overflow-wrap:anywhere}
+.history small{display:block;color:var(--muted)}
+.history time{font-size:11px;color:var(--muted)}
+/* rolar pelo nome do atributo ou perícia */
+.skill>.test-roll{flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;min-width:0;padding:0 6px;border:0;background:none;box-shadow:none;text-align:left}
+.skill>.test-roll:disabled{opacity:1;cursor:default}
+.test-roll>.icon{color:var(--acc);opacity:.55}
+.test-roll:hover:enabled>.icon{opacity:1}
+.skill.head>.test-roll{font-weight:700;letter-spacing:.05em}

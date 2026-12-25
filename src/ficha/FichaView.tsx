@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { appRows, saveAppRows, type Grid, type Value } from '../google/sheets';
 import { Blocks, useLayout, type Block } from '../blocks';
 import { useSheet } from '../useSheet';
-import { Card, Field, Select, useDelta } from '../ui';
+import { Card, Field, Select, useDelta, NumberInput, Picker } from '../ui';
+import { expressao } from '../mesa/model';
 import { showRoll } from '../Dice';
 import { Icon, type IconName } from '../icons';
 import * as sync from '../sync';
@@ -122,7 +123,7 @@ function Jogo({ id, f, db, set, run }: Ctx) {
     { key: 'teste', node: <Card title={<><Icon name="dado" /> Teste de perícia</>}>
       <Select label="Perícia" value={f.at('Ficha!I21')} options={db['Perícias'].rows.map(r => r[0])} onSave={v => set('Ficha!I21', v)} />
       <div className="bar"><b className="big">{String(f.at('Ficha!K21')) || '—'}</b>
-        <button disabled={!f.at('Ficha!K21')} onClick={() => showRoll(String(f.at('Ficha!I21')), String(f.at('Ficha!K21')))}><Icon name="dado" /> Rolar</button></div>
+        <button disabled={!f.at('Ficha!K21')} onClick={() => showRoll(String(f.at('Ficha!I21')), String(f.at('Ficha!K21')), { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}><Icon name="dado" /> Rolar</button></div>
     </Card> },
     { key: 'xp', node: <Card title={<><Icon name="xp" /> Experiência</>}>
       <Field label={`XP atual (necessário: ${f.at('Ficha!K18')})`} type="number" value={f.at('Ficha!I18')} onSave={v => set('Ficha!I18', Number(v))} />
@@ -134,10 +135,8 @@ function Jogo({ id, f, db, set, run }: Ctx) {
   const vitals = items.filter(i => i.key === 'retrato' || STATUS.includes(i.key));
 
   return <>
-    {editing && <select className="wide" aria-label="Fixar nota ou texto" value="" onChange={e => update({ x: [...pins, e.target.value] })}>
-      <option value="" disabled>＋ Fixar nota ou área de texto aqui…</option>
-      {Object.entries(pinnable).filter(([k]) => !pins.includes(k)).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-    </select>}
+    {editing && <Picker className="wide" label="Fixar nota ou texto" value="" placeholder="＋ Fixar nota ou área de texto aqui…" onChange={v => update({ x: [...pins, v] })}
+      options={Object.entries(pinnable).filter(([k]) => !pins.includes(k)).map(([k, v]) => ({ value: k, label: String(v.label) }))} />}
     <div className="bento">
       <Blocks screen="jogo" items={vitals} />
       <Blocks screen="jogo" items={items.filter(i => !vitals.includes(i))} />
@@ -151,9 +150,7 @@ function Stat({ label, tone, now, max, onSet }: { label: string; tone: string; n
   return <div className={`stat${max && ratio <= .25 ? ' low' : ''}`} style={{ '--tone': tone } as CSSProperties}>
     <b><Icon name={label as IconName} />{label}{n > 0 && <em key={n} className={d > 0 ? 'delta up' : 'delta down'}>{d > 0 ? '+' : ''}{d}</em>}</b>
     <button aria-label={`Diminuir ${label}`} onClick={() => onSet(Math.max(0, now - 1))}>−</button>
-    <input key={now} type="number" min={0} inputMode="numeric" defaultValue={now} aria-label={label}
-      onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-      onBlur={e => { const v = Number(e.target.value); if (e.target.value !== '' && v >= 0 && v !== now) onSet(v); }} />
+    <NumberInput min={0} inputMode="numeric" aria-label={label} value={now} onSave={v => { if (Number(v) >= 0) onSet(Number(v)); }} />
     <span>/ {max}</span>
     <button aria-label={`Aumentar ${label}`} onClick={() => onSet(now + 1)}>+</button>
     <div className="meter" role="meter" aria-valuenow={now} aria-valuemax={max}><i style={{ width: `${ratio * 100}%`, background: tone }} /></div>
@@ -165,8 +162,11 @@ function Stat({ label, tone, now, max, onSet }: { label: string; tone: string; n
 const BLOCKS = [...[[9, 13], [14, 18], [19, 21], [22, 25]].map(r => ['B', 'C', 'D', 'E', ...r] as const),
   ...[[9, 15], [16, 20], [21, 27]].map(r => ['U', 'T', 'S', 'R', ...r] as const)];
 
-function Atributos({ f, set }: Ctx) {
+function Atributos({ id, f, set }: Ctx) {
   const [edit, setEdit] = useState(false);
+  // mesma regra da fórmula Ficha!K21: dado d6 a partir do nível 15
+  const roll = (label: string, atr: number, bonus: number) =>
+    showRoll(label, expressao(atr, bonus, num(f.at('Ficha!D28')) >= 15), { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') });
   return <>
     <div className="bar">
       <span className="chip">Atributos: {String(f.at('Ficha!E30'))} livre(s) · Perícias: {String(f.at('Ficha!E31'))}</span>
@@ -175,9 +175,14 @@ function Atributos({ f, set }: Ctx) {
     {edit && <p className="chip">Limites: atributo {String(f.at('Ficha!X2'))} · perícia {String(f.at('Ficha!X3'))}. Foco: {str(f.at('Ficha!X5')) || '—'}</p>}
     <Blocks screen="atributos" className="attrs" resizable={false} items={BLOCKS.map(([n, total, base, bonus, from, to]): Block => ({ key: n + from, node: <Card>
       {Array.from({ length: to - from + 1 }, (_, i) => from + i).map(row => {
+        const head = str(f.at(`Ficha!${n}${from}`)), atr = num(f.at(`Ficha!${total}${from}`));
+        // enquanto um valor está sendo salvo, o total da fórmula ainda é o antigo
+        const stale = [from, row].some(r => sync.peek(id, `Ficha!${bonus}${r}`) !== undefined);
         const label = str(f.at(`Ficha!${n}${row}`)), ref = `Ficha!${bonus}${row}`, v = num(f.at(ref));
         return <div className={row === from ? 'skill head' : 'skill'} key={row}>
-          <span>{label}</span>
+          <button className="test-roll" disabled={edit || stale || !label} title={`Rolar ${label}`}
+            onClick={() => row === from ? roll(label, atr, 0) : roll(`${label} (${head})`, atr, num(f.at(`Ficha!${total}${row}`)))}>
+            <span>{label}</span>{!edit && <Icon name="dado" />}</button>
           {edit && <><small>base {num(f.at(`Ficha!${base}${row}`))}</small>
             <button aria-label={`Menos ${label}`} onClick={() => set(ref, v - 1)}>−</button><b>{v}</b>
             <button aria-label={`Mais ${label}`} onClick={() => set(ref, v + 1)}>+</button></>}

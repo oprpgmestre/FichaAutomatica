@@ -23,3 +23,10 @@ it('liga a Akuma pelo pré-requisito', () => {
   expect(names(r).sort()).toEqual(['base', 'filha', 'solta']);
   expect(r.links).toEqual([{ source: 'base|Akuma no Mi', target: 'filha|Akuma no Mi' }]);
 });
+
+it('laço de tripulação: só o escolhido, até pedir todos', () => {
+  const list = [hab('meu', 'Laço de tripulação', { status: 'possuida' }), hab('outro', 'Laço de tripulação')];
+  expect(names(layout(list, {}, false))).toEqual(['meu']);
+  expect(names(layout(list, {}, false, true))).toEqual(['meu', 'outro']);
+  expect(names(layout([list[1]], {}, false))).toEqual([]);
+});

@@ -61,16 +61,20 @@ function tree(list: any[]): Omit<Cluster, 'title'> {
   return { nodes, links };
 }
 
-/** Só entram os grupos com ao menos uma habilidade que pode ser pega agora. */
-export function layout(all: any[], cotas: Record<string, number[]>, showOld: boolean) {
-  const items = all.filter(i => i.status !== 'fora' && (showOld || !isOld(i)));
+/**
+ * Só entram os grupos com ao menos uma habilidade que pode ser pega agora.
+ * Laço de tripulação: só as já escolhidas, ou o grupo inteiro com `allCrew`.
+ */
+export function layout(all: any[], cotas: Record<string, number[]>, showOld: boolean, allCrew = false) {
+  const crew = (i: any) => i.tipo === 'Laço de tripulação';
+  const items = all.filter(i => i.status !== 'fora' && (showOld || !isOld(i)) && (!crew(i) || allCrew || i.status === 'possuida'));
   const clusters: Cluster[] = [];
   for (const [title, type, det, mode] of TREES) {
     const list = items.filter(i => i.tipo === type && (!det || i.det === det));
     const by = ['Profissão', 'Raça', 'Truque', 'Trilha', 'Classe'].includes(type) ? (i: any) => String(i.det) : () => '';
     for (const group of new Set(list.map(by))) {
       const l = list.filter(i => by(i) === group);
-      if (!l.some(i => i.status === 'disponivel')) continue;
+      if (type !== 'Laço de tripulação' && !l.some(i => i.status === 'disponivel')) continue;
       const quota = COTA[title] && cotas[COTA[title]]?.[1] ? cotas[COTA[title]] : null;
       const name = [title, group].filter(Boolean).join(' · ') + (quota ? `  ${quota[0]} / ${quota[1]}` : '');
       const built = mode === 'grid' ? { nodes: grid(l), links: [] } : mode === 'tree' ? tree(l) : columns(title + group, l, mode === 'levels');

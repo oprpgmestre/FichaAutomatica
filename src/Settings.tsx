@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { read, write } from './google/sheets';
 import { HEX, THEME, usePrefs } from './prefs';
-import { Card, Field, Modal } from './ui';
+import { Card, Field, Modal, Picker } from './ui';
 import { aplicarCoresPlanilha, PADRAO, PRESETS } from './ficha/cores';
 import { clearDb, str } from './ficha/model';
 
@@ -22,9 +22,9 @@ export function Settings({ id, ficha, onInstall, close }: { id: string; ficha: b
       <div className="chips">{PRESETS.map(([nome, acc]) => <button key={nome} style={{ borderColor: acc }} onClick={() => set({ 'theme.acc': acc.toLowerCase() })}>{nome}</button>)}
         <button onClick={() => set({ 'theme.bg': '#f4f2ee', 'theme.panel': '#ffffff', 'theme.text': '#1b1d22' })}>Claro</button>
         <button onClick={() => set(Object.fromEntries([...THEME.map(t => ['theme.' + t[0], '']), ['theme.scale', '']]))}>Restaurar padrão</button></div>
-      <label className="field"><span>Tamanho do texto</span>
-        <select value={prefs['theme.scale'] || '1'} onChange={e => set({ 'theme.scale': e.target.value })}>
-          <option value="0.9">Menor</option><option value="1">Normal</option><option value="1.15">Grande</option><option value="1.3">Muito grande</option></select></label>
+      <div className="field"><span>Tamanho do texto</span>
+        <Picker label="Tamanho do texto" value={prefs['theme.scale'] || '1'} onChange={v => set({ 'theme.scale': v })}
+          options={[['0.9', 'Menor'], ['1', 'Normal'], ['1.15', 'Grande'], ['1.3', 'Muito grande']].map(([value, label]) => ({ value, label }))} /></div>
     </Card>
     {ficha && <PlanilhaFicha id={id} />}
     {onInstall && <button className="primary wide" onClick={onInstall}>⤓ Instalar o app neste aparelho</button>}

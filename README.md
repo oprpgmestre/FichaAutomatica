@@ -5,7 +5,8 @@
 2. APIs e serviços → Biblioteca: ative **Google Sheets API** e **Google Drive API**.
 3. Google Auth Platform: público **Externo**, modo **Teste**, adicione o e-mail de cada jogador em usuários de teste.
 4. Clientes → Criar → **Aplicativo da Web**. Origens JavaScript autorizadas: `http://localhost:5173` e o endereço publicado (ex.: `https://SEU_USUARIO.github.io`, sem barra nem caminho no fim).
-5. Copie o ID do cliente (não use a chave secreta).
+5. Google Auth Platform → **Acesso a dados**: inclua os escopos `spreadsheets`, `drive.file` e `drive.appdata` (este guarda os links salvos de cada conta).
+6. Copie o ID do cliente (não use a chave secreta).
 
 ## Rodar no computador (Node 22+)
     cp .env.example .env      # cole o ID

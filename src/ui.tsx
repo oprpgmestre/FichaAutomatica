@@ -1,22 +1,103 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import type { Value } from './google/sheets';
 
-/** Campo que grava ao sair ou Enter. */
-export function Field({ label, value, onSave, type = 'text', area }: { label: string; value: Value; onSave: (v: string) => void; type?: string; area?: boolean }) {
+type NumberProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: Value; onSave: (v: string) => void; delay?: number };
+/** Número: grava a cada mudança (digitação, ↑/↓, setinhas). `delay` é para quem escreve direto na planilha. */
+export function NumberInput({ value, onSave, delay, ...props }: NumberProps) {
+  const [draft, setDraft] = useState<string>();
+  const timer = useRef(0), waiting = useRef<() => void>(undefined);
+  const flush = () => { clearTimeout(timer.current); waiting.current?.(); waiting.current = undefined; };
+  useEffect(() => flush, []);   // sair da tela não perde o que foi digitado
+  return <input {...props} type="number" value={draft ?? String(value)}
+    onChange={e => {
+      const v = e.target.value;
+      setDraft(v);
+      clearTimeout(timer.current);
+      waiting.current = v === '' || v === String(value) ? undefined : () => onSave(v);
+      if (delay) timer.current = window.setTimeout(flush, delay); else flush();
+    }}
+    onBlur={() => { flush(); setDraft(undefined); }}
+    onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+    onWheel={e => e.currentTarget.blur()} />;   // a roda do mouse rola a página, não muda o valor
+}
+
+/** Texto grava ao sair ou Enter; número, a cada mudança. */
+export function Field({ label, value, onSave, type = 'text', area, delay }: { label: string; value: Value; onSave: (v: string) => void; type?: string; area?: boolean; delay?: number }) {
   const props = {
     key: String(value), defaultValue: String(value), 'aria-label': label,
     onBlur: (e: { target: { value: string } }) => { if (e.target.value !== String(value)) onSave(e.target.value); }
   };
   return <label className="field"><span>{label}</span>
-    {area ? <textarea rows={3} {...props} /> : <input type={type} {...props} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />}
+    {type === 'number' ? <NumberInput aria-label={label} value={value} onSave={onSave} delay={delay} />
+      : area ? <textarea rows={3} {...props} /> : <input type={type} {...props} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />}
   </label>;
 }
+type Option = string | { value: string; label: string };
+interface PickerProps { label: string; value: string; options: Option[]; onChange: (v: string) => void; disabled?: boolean; className?: string; placeholder?: string; name?: string }
+
+/** Dropdown próprio: um <dialog> (fica acima de pop-ups) que abre e fecha com animação. */
+export function Picker({ label, value, options, onChange, disabled, className, placeholder = '—', name }: PickerProps) {
+  const [style, setStyle] = useState<CSSProperties>();   // definido = aberto
+  const [closing, setClosing] = useState(false);
+  const list = options.map(o => typeof o === 'string' ? { value: o, label: o } : o);
+  const button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDialogElement>(null);
+  const typed = useRef({ text: '', at: 0 }), timer = useRef(0);
+  const items = () => [...menu.current!.querySelectorAll<HTMLButtonElement>('[role=option]')];
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!style) return;
+    menu.current?.showModal();
+    const on = items().find(x => x.ariaSelected === 'true') ?? items()[0];
+    on?.focus(); on?.scrollIntoView({ block: 'nearest' });
+  }, [style]);
+
+  const open = () => {
+    const r = button.current!.getBoundingClientRect(), width = Math.min(Math.max(r.width, 220), innerWidth - 16);
+    const below = innerHeight - r.bottom - 12, above = r.top - 12, up = below < 240 && above > below;
+    setClosing(false);
+    // celular: folha na base da tela; maior: colado no campo
+    setStyle(innerWidth < 600 ? {} : { width, left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), maxHeight: Math.min(360, up ? above : below),
+      ...(up ? { bottom: innerHeight - r.top + 4, top: 'auto' } : { top: r.bottom + 4, bottom: 'auto' }) });
+  };
+  const close = (pick?: string) => {
+    setClosing(true);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      menu.current?.close(); setStyle(undefined);
+      button.current?.focus({ preventScroll: true });
+      if (pick !== undefined && pick !== value) onChange(pick);
+    }, 130);
+  };
+  const keys = (e: KeyboardEvent) => {
+    const all = items(), i = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : undefined;
+    if (to !== undefined) { e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, to))]?.focus(); return; }
+    if (e.key.length !== 1 || e.key === ' ') return;
+    // digitar pula para a opção, como no <select>
+    typed.current = { text: (e.timeStamp - typed.current.at < 700 ? typed.current.text : '') + e.key.toLowerCase(), at: e.timeStamp };
+    all.find(x => x.textContent!.toLowerCase().startsWith(typed.current.text))?.focus();
+  };
+  const current = list.find(o => o.value === value)?.label ?? value;
+
+  return <>
+    {name && <input type="hidden" name={name} value={value} />}
+    <button type="button" ref={button} className={className ? `picker ${className}` : 'picker'} disabled={disabled} aria-haspopup="listbox"
+      aria-expanded={!!style} aria-label={`${label}: ${current || 'vazio'}`} onClick={open}><span>{current || placeholder}</span></button>
+    {style && <dialog ref={menu} className={closing ? 'pick closing' : 'pick'} style={style} aria-label={label} onKeyDown={keys}
+      onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget) close(); }}
+      onCancel={e => { e.preventDefault(); e.stopPropagation(); close(); }} onClose={e => e.stopPropagation()}>
+      <div role="listbox" aria-label={label}>
+        {list.map(o => <button type="button" role="option" aria-selected={o.value === value} key={o.value} onClick={() => close(o.value)}>{o.label}</button>)}
+      </div>
+    </dialog>}
+  </>;
+}
+
 export function Select({ label, value, options, onSave, disabled }: { label: string; value: Value; options: Value[]; onSave: (v: string) => void; disabled?: boolean }) {
-  const all = String(value) && !options.map(String).includes(String(value)) ? [value, ...options] : options;
-  return <label className="field"><span>{label}</span>
-    <select value={String(value)} disabled={disabled} onChange={e => onSave(e.target.value)}>
-      <option value="">—</option>{all.map(o => <option key={String(o)}>{String(o)}</option>)}
-    </select></label>;
+  const all = options.map(String), v = String(value);
+  return <div className="field"><span>{label}</span>
+    <Picker label={label} value={v} disabled={disabled} onChange={onSave}
+      options={[{ value: '', label: '—' }, ...(v && !all.includes(v) ? [v, ...all] : all)]} /></div>;
 }
 export const Card = ({ title, children }: { title?: ReactNode; children: ReactNode }) =>
   <section className="card">{title && <h3>{title}</h3>}{children}</section>;

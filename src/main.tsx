@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { getToken, initAuth, signIn } from './google/auth';
@@ -10,6 +10,7 @@ import { FichaView } from './ficha/FichaView';
 import { Mesa } from './mesa/Mesa';
 import { PrefsProvider, usePrefs } from './prefs';
 import { Settings } from './Settings';
+import { Home, Login } from './Home';
 import './styles.css';
 
 // guarda o convite de instalação do navegador (Android, Windows, Linux, macOS)
@@ -63,19 +64,12 @@ function App() {
 
   const onSession = useCallback(() => setLogged(false), []);
   const login = () => signIn().then(() => { setError(''); setLogged(true); setSession(n => n + 1); }, e => setError(e.message));
-  const open = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const next = sheetId(String(new FormData(e.currentTarget).get('link')));
-    if (next) location.hash = next; else setError('Link de planilha inválido.');
-  };
-
   return <main>
-    {!logged && <div className="bar"><button className="primary" disabled={!ready} onClick={login}>Entrar com Google</button></div>}
-    {error && <p className="error" role="alert">{error}</p>}
-    {logged && !id && <form className="bar" onSubmit={open}>
-      <input name="link" placeholder="Cole o link da Ficha ou da Mesa" aria-label="Link da planilha" />
-      <button className="primary">Abrir</button>
-    </form>}
+    {/* sessão expirada com a tela aberta: só o botão, sem desmontar nada */}
+    {!logged && !kind && <Login ready={ready} onLogin={login} error={error} />}
+    {!logged && kind && <div className="bar"><button className="primary" disabled={!ready} onClick={login}>Entrar com Google</button></div>}
+    {error && (logged || kind) && <p className="error" role="alert">{error}</p>}
+    {logged && !id && <Home key={session} onSession={onSession} />}
     <PrefsProvider id={logged && kind ? id : ''}>
       {logged && id && <div className="bar"><button onClick={() => history.length > 1 ? history.back() : (location.hash = '')}>← Voltar</button>{kind && <Tools id={id} ficha={kind === 'ficha'} />}</div>}
     {/* mantém a tela montada se a sessão expirar */}

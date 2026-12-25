@@ -81,8 +81,12 @@ export function teste(r: Registro, pericia: string, nivelMaior: number) {
   const p = PERICIAS.find(x => x[0] === pericia);
   if (!p) return '';
   const atr = Number(r[ATRIBUTOS[p[1]]]) || 0, bonus = Number(r[pericia]) || 0;
+  return expressao(atr, bonus, Number(r.nivel) >= nivelMaior);
+}
+/** d20 + (atributo)d4|d6 + bônus, como a fórmula Ficha!K21. */
+export function expressao(atr: number, bonus: number, d6: boolean) {
   const sinal = (n: number) => (n > 0 ? '+' : '') + n;
-  return 'd20' + (atr ? sinal(atr) + (Number(r.nivel) >= nivelMaior ? 'd6' : 'd4') : '') + (bonus ? sinal(bonus) : '');
+  return 'd20' + (atr ? sinal(atr) + (d6 ? 'd6' : 'd4') : '') + (bonus ? sinal(bonus) : '');
 }
 
 // ---------- mesa ----------

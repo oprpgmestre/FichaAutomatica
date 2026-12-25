@@ -16,6 +16,10 @@ const PATHS = {
   desloc: 'M7 3v9l-3 4v3h16v-2c0-2-2-3-5-3l-2-3V3z',
   descanso: 'M3 20L12 4l9 16zM9 20l3-6 3 6',
   dado: 'M12 2l9 5v10l-9 5-9-5V7zM12 7l5 8H7zM3 7l9 0 9 0M7 15l5 7 5-7',
+  profissao: 'M14 4l6 6-3 3-6-6zM13 9l-9 9 2 2 9-9',
+  raca: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 11a3 3 0 0 0 0-6M17 14c3 0 4 2 4 6',
+  corpo: 'M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 9h16M9 9v6l-2 6M15 9v6l2 6M9 15h6',
+  trilha: 'M6 21c0-5 12-4 12-9S8 10 8 5M8 5l-3 2M8 5l3 2M6 21h.01',
   xp: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 9l8 6M16 9l-8 6'
 } as const;
 export type IconName = keyof typeof PATHS;

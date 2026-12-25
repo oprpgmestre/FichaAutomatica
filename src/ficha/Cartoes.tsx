@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import * as sync from '../sync';
 import { Field, Modal } from '../ui';
-import { Arvores } from './Arvores';
+import { Mapa, resumo } from './Arvores';
 import { Grade, SLOTS } from './Grade';
 import { addAbility, addAllNoChoice, createItem, deleteCard, moveToTop, useAbility, evaluate, noChoice, ITEM_CELLS, str, type NewItem } from './model';
 import type { Ctx } from './FichaView';
@@ -11,15 +11,15 @@ const has = (q: string, ...t: string[]) => t.join(' ').toLowerCase().includes(q.
 
 export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
   const [q, setQ] = useState('');
-  const [trees, setTrees] = useState(false);
-  const free = useMemo(() => noChoice(evaluate(f, db)).length, [f, db]);
+  const e = useMemo(() => evaluate(f, db), [f.cards, db]);
+  const free = useMemo(() => noChoice(e).length, [e]);
   return <>
-    <button className="primary wide" onClick={() => setTrees(true)}>🌳 Árvore de habilidades</button>
-    {trees && <Arvores f={f} db={db} busy={busy} status={status} close={() => setTrees(false)}
-      add={key => run(() => addAbility(id, key))} />}
+    <p className="chip">{resumo(e)}</p>
+    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key))} />
     {free > 0 && <button className="wide" disabled={busy} onClick={() => run(() => addAllNoChoice(id))}>{busy ? 'Gravando…' : `Pegar todas sem escolha (${free})`}</button>}
+    <h3>Minhas habilidades</h3>
     <input className="wide" type="search" placeholder="Pesquisar habilidade" value={q} onChange={e => setQ(e.target.value)} />
-    {!f.abilities.length && <p className="chip">Nenhuma habilidade. Abra as árvores para escolher.</p>}
+    {!f.abilities.length && <p className="chip">Nenhuma habilidade. Toque em uma no mapa para escolher.</p>}
     <div className="bento auto">
     {f.abilities.filter(a => has(q, a.name, a.effect, a.origin)).map(a => <details className="card" key={a.row}>
       <summary><b>{a.name}</b> <span className="chip">{[a.action, a.cost].filter(x => x && x !== '-').join(' · ')}</span></summary>

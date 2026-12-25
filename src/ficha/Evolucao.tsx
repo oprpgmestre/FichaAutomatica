@@ -1,12 +1,15 @@
 import { showRoll } from '../Dice';
 import { useState } from 'react';
 import { enqueue, put, write } from '../google/sheets';
-import { Card, Field, Select } from '../ui';
+import { Icon, type IconName } from '../icons';
+import { Card, Field, Picker, Select } from '../ui';
 import { num, str, updatePending, type Db } from './model';
 import type { Ctx } from './FichaView';
 
 const SLOT_ORIGIN: Record<string, number> = { 'Profissão': 0, 'Classe': 1, 'Raça': 2, 'Tipo de corpo': 3 };
 const FIELDS = [['Profissão', 'Profissões'], ['Classe', 'Classes'], ['Raça', 'Raças'], ['Tipo de corpo', 'Corpos']] as const;
+
+const ICONS: IconName[] = ['profissao', 'jogo', 'raca', 'corpo'];
 
 /** Porta do Escolhas.html */
 function Escolhas({ id, f, db, run, close }: Ctx & { db: Db; close: () => void }) {
@@ -43,22 +46,32 @@ function Escolhas({ id, f, db, run, close }: Ctx & { db: Db; close: () => void }
     }));
     close();
   };
+  const locked = level < rule('trilha_nivel_min');
+  // um cartão por escolha: ícone, valor, bônus já destinados e a descrição recolhida
+  const choice = (i: number, label: string, icon: IconName, options: string[], text: string, disabled = false, badge = '') => <div className={i === 4 ? 'choice wide' : 'choice'} key={label}>
+    <h4><Icon name={icon} />{label}</h4>
+    <Picker label={label} value={sel[i]} disabled={disabled} placeholder="escolher" onChange={v => change(i, v)}
+      options={[{ value: '', label: '—' }, ...(sel[i] && !options.includes(sel[i]) ? [sel[i], ...options] : options)]} />
+    <div className="chips">
+      {badge && <span className="pill">{badge}</span>}
+      {bonus.map((b, j) => b.origem === label && aloc[j] && aloc[j] !== 'Nenhum' ? <span className="pill" key={j}>{b.value > 0 ? '+' : ''}{b.value} {aloc[j]}</span> : null)}
+    </div>
+    {text && <details><summary className="chip">Descrição</summary><p className="chip">{text}</p></details>}
+  </div>;
   return <Card title="Escolhas">
-    {FIELDS.map(([label, table], i) => <div key={label}>
-      <Select label={label} value={sel[i]} options={db[table].rows.map(r => r[0]).filter(n => n !== 'Nenhum')} onSave={v => change(i, v)} />
-      {sel[i] && <p className="chip">{desc(table, sel[i])}</p>}
-    </div>)}
-    <Select label={level >= rule('trilha_nivel_min') ? 'Trilha' : `Trilha (nível ${rule('trilha_nivel_min')}+)`} value={sel[4]} disabled={level < rule('trilha_nivel_min') || !sel[1]}
-      options={db.Trilhas.rows.filter(r => String(r[1]) === sel[1]).map(r => r[0])} onSave={v => change(4, v)} />
-    {focus && <p className="note"><b>{focus}</b> — {desc('Focos', focus)}</p>}
+    <div className="choices">
+      {FIELDS.map(([label, table], i) => choice(i, label, ICONS[i], db[table].rows.map(r => String(r[0])).filter(n => n !== 'Nenhum'), [sel[i] ? desc(table, sel[i]) : '', table === 'Raças' && focus ? `${focus} — ${desc('Focos', focus)}` : ''].filter(Boolean).join('\n\n')))}
+      {choice(4, 'Trilha', 'trilha', db.Trilhas.rows.filter(r => String(r[1]) === sel[1]).map(r => String(r[0])), sel[4] ? desc('Trilhas', sel[4]) : '',
+        locked || !sel[1], locked ? `nível ${rule('trilha_nivel_min')}+` : '')}
+    </div>
     <h3>Destino dos bônus</h3>
-    {bonus.map((b, i) => {
+    <div className="choices">{bonus.map((b, i) => {
       // bônus +2 de raça não repetem a mesma perícia
       const taken = b.origem === 'Raça' && b.value === 2 ? bonus.flatMap((o, j) => j !== i && o.col === b.col && o.origem === b.origem ? [aloc[j]] : []) : [];
       const o = options(b, sel).filter(x => !taken.includes(x) || x === aloc[i]);
       return <Select key={i} label={`${b.value > 0 ? '+' : ''}${b.value} · ${b.label}`} value={aloc[i] ?? ''} options={o} disabled={!o.length}
         onSave={v => setAloc(aloc.map((a, j) => j === i ? v : a))} />;
-    })}
+    })}</div>
     <div className="bar"><button onClick={close}>Cancelar</button><button className="primary" onClick={submit}>Salvar</button></div>
   </Card>;
 }
@@ -77,6 +90,7 @@ export function Evolucao(p: Ctx) {
     }
     await updatePending(id);
   });
+  const manual = ['Corpo 1', 'Corpo 3'].includes(str(f.at('Utils!B5')));
   const d4Rows = Array.from({ length: 20 }, (_, i) => 22 + i).filter(r => num(f.at(`Extras!H${r}`)) > 0);
 
   return <>
@@ -103,11 +117,17 @@ export function Evolucao(p: Ctx) {
       <p>Sanidade máxima: <b>{String(f.at('Extras!C19'))}</b></p>
     </Card>
     <Card title="Dados de vida (corpos 1 e 3)">
-      {d4Rows.map(r => <div className="bar" key={r}>
-        <span className="grow">Nível {String(f.at(`Extras!G${r}`))} (vida {String(f.at(`Extras!H${r}`))})</span>
-        <b>{String(f.at(`Extras!I${r}`)) || '—'}</b>
-        <button onClick={() => (f.at(`Extras!I${r}`) === '' || confirm('Este nível já tem resultado. Rolar de novo?')) && set(`Extras!I${r}`, showRoll(`Dado de vida · nível ${f.at(`Extras!G${r}`)}`, '1d4').total)}>d4</button>
-      </div>)}
+      {manual && <p className="chip">Escolha ou corrija o resultado de cada nível. Vida máxima: <b>{String(f.at('Ficha!L9'))}</b></p>}
+      {d4Rows.map(r => {
+        const level = String(f.at(`Extras!G${r}`)), value = String(f.at(`Extras!I${r}`)), label = `Dado de vida · nível ${level}`;
+        return <div className="bar" key={r}>
+          <span className="grow">Nível {level} (vida {String(f.at(`Extras!H${r}`))})</span>
+          {manual ? <Picker className="die-value" label={label} value={value} onChange={v => set(`Extras!I${r}`, v === '' ? '' : Number(v))}
+            options={[{ value: '', label: '—' }, ...[...new Set(['1', '2', '3', '4', value])].filter(Boolean).map(v => ({ value: v, label: v }))]} />
+            : <b>{value || '—'}</b>}
+          <button onClick={() => (value === '' || confirm('Este nível já tem resultado. Rolar de novo?')) && set(`Extras!I${r}`, showRoll(label, '1d4', { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') }).total)}>d4</button>
+        </div>;
+      })}
     </Card>
     </div>
   </>;

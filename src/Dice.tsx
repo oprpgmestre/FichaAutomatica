@@ -1,12 +1,15 @@
 /** Rolagem animada: qualquer tela chama showRoll(), o <Dice/> desenha. */
 import { useEffect, useState } from 'react';
+import { logRolls, toRoll } from './rollLog';
 import { rollDetail, type Rolled } from './ui';
 
 type Show = Rolled & { label: string; n: number };
 let listener = (_r: Show) => {};
 let count = 0;
-export function showRoll(label: string, expr: string) {
+/** `log`: planilha e personagem para o histórico da Mesa. */
+export function showRoll(label: string, expr: string, log?: { id: string; who: string; what?: string }) {
   const r = rollDetail(expr);
+  if (log) void logRolls(log.id, [toRoll(log.who, `${log.what ?? label} (${expr})`, r)]);
   listener({ ...r, label, n: ++count });
   return r;
 }
