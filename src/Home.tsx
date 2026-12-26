@@ -14,6 +14,7 @@ export function Login({ ready, onLogin, error }: { ready: boolean; onLogin: () =
       <p className="chip">Sua aventura, salva na sua planilha.</p>
       <button className="google" disabled={!ready} onClick={onLogin}><Icon name="perfil" /> Entrar com Google</button>
       {error && <p className="error" role="alert">{error}</p>}
+      <p><a href="privacidade.html" target="_blank" rel="noreferrer">Política de Privacidade</a></p>
     </section>
   </div>;
 }
