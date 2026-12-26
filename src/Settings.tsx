@@ -26,6 +26,10 @@ export function Settings({ id, ficha, onInstall, close }: { id: string; ficha: b
         <Picker label="Tamanho do texto" value={prefs['theme.scale'] || '1'} onChange={v => set({ 'theme.scale': v })}
           options={[['0.9', 'Menor'], ['1', 'Normal'], ['1.15', 'Grande'], ['1.3', 'Muito grande']].map(([value, label]) => ({ value, label }))} /></div>
     </Card>
+    {ficha && <Card title="Posição das abas">
+      <div className="bar">{[['', 'Topo'], ['base', 'Base']].map(([value, label]) => <button key={label} className="grow" aria-pressed={(prefs['layout.tabs'] || '') === value}
+        onClick={() => set({ 'layout.tabs': value })}>{label}</button>)}</div>
+    </Card>}
     {ficha && <PlanilhaFicha id={id} />}
     {onInstall && <button className="primary wide" onClick={onInstall}>⤓ Instalar o app neste aparelho</button>}
   </Modal>;

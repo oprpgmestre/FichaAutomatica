@@ -1,3 +1,4 @@
+import { usePrefs } from '../prefs';
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { appRows, saveAppRows, type Grid, type Value } from '../google/sheets';
 import { Blocks, useLayout, type Block } from '../blocks';
@@ -34,6 +35,7 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
     return { f, db };
   }, onSession);
   const [note, setNote] = useState('');
+  const docked = usePrefs().prefs['layout.tabs'] === 'base';
   sync.useSync();
   useEffect(() => sync.onSaved(id, release => void refresh().then(ok => { if (ok) release(); })), [id, refresh]);
   const recheck = useCallback(() => updatePending(id), [id]);
@@ -59,7 +61,9 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
   const hurt = num(f.at('Ficha!L9')) > 0 && num(f.at('Ficha!K9')) / num(f.at('Ficha!L9')) <= .5;
   const avatar = str(f.at(hurt ? 'Extras!C32' : 'Extras!C30'));
 
-  return <div className="ficha">
+  const nav = <nav className="tabs">{TABS.map(t => <button key={t} aria-current={t === tab} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} />{t}</button>)}</nav>;
+
+  return <div className={docked ? 'ficha docked' : 'ficha'}>
     <header className="top">
       <div className="who">
         {avatar ? <img className={hurt ? 'avatar hurt' : 'avatar'} src={avatar} alt="" referrerPolicy="no-referrer" /> : <span className="avatar" aria-hidden>🏴‍☠️</span>}
@@ -69,8 +73,9 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
         </div>
         <button onClick={() => { clearDb(); void refresh(); }} disabled={busy} aria-label="Atualizar ficha e base">{busy ? '…' : '⟳'}</button>
       </div>
-      <nav className="tabs">{TABS.map(t => <button key={t} aria-current={t === tab} onClick={() => setTab(t)}><Icon name={TAB_ICON[t]} />{t}</button>)}</nav>
+      {!docked && nav}
     </header>
+    {docked && <div className="top dock">{nav}</div>}
     <Collapse className={pending.length ? 'warn' : 'chip'} title={pending.length ? `⚠ ${pending.length} pendência(s)` : '✓ Ficha em ordem'}>
       {pending.map(p => <p key={p}>{p}</p>)}
       <button onClick={() => run(() => updatePending(id))}>Verificar ficha</button>

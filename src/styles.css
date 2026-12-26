@@ -312,3 +312,15 @@ button,summary,.node{transition:scale .12s,transform .08s,filter .08s}
 .skill.edit>.test-roll>span{flex:0 1 auto}
 .skill.edit>small{margin-right:auto;padding-left:6px;white-space:nowrap}
 .skill.edit>b{min-width:24px;text-align:center}
+
+/* abas na base (Configurações): largura total e botões grandes */
+.top.dock{position:fixed;top:auto;bottom:0;left:0;right:0;width:100%;box-sizing:border-box;margin:0;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border-bottom:0;border-top:1px solid var(--line)}
+.top.dock .tabs{width:100%;max-width:none;margin:0;padding:6px 4px 8px}
+.top.dock .tabs button{width:100%;min-height:68px;justify-content:center;gap:5px;padding:10px 0;font-size:clamp(9px,2.7vw,15px);letter-spacing:0;border-bottom:0;border-top:3px solid transparent}
+.top.dock .tabs .icon{width:26px;height:26px}
+.top.dock .tabs button[aria-current=true]{border-top-color:var(--acc);background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 22%,var(--panel)),var(--panel))}
+.ficha.docked{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+body:has(.top.dock) .sync{bottom:calc(96px + env(safe-area-inset-bottom))}
+.add-trail{margin:14px 0 8px}
+.mesa>header.bar{flex-wrap:wrap}
+.linkbtn{display:flex;box-sizing:border-box;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);text-decoration:none;font-weight:700}

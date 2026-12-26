@@ -107,7 +107,7 @@ function Trilhas({ id, f, set, run }: Pick<Ctx, 'id' | 'f' | 'set' | 'run'>) {
         (col, v) => change(rows => rows.map(r => r[0] === key ? [0, 1, 2].map(c => c === col ? v : r[c] ?? '') : r)),
         () => confirm('Apagar trilha?') && change(rows => rows.filter(r => r[0] !== key))))}
     </div>
-    <button className="primary wide" onClick={() => { const key = crypto.randomUUID(); change(rows => [...rows, [key, '', '']]); }}>＋ Nova trilha</button>
+    <button className="primary wide add-trail" onClick={() => { const key = crypto.randomUUID(); change(rows => [...rows, [key, '', '']]); }}>＋ Nova trilha</button>
   </>;
 }
 

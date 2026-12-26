@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { changeLinks, loadLinks, type Link } from './google/drive';
 import { meta, SessionError, sheetId } from './google/sheets';
 import { Icon } from './icons';
+import { NovaFicha } from './NovaFicha';
 
 const KINDS = [['ficha', 'ficha', 'Fichas'], ['mesa', 'mesa', 'Mesas']] as const;
 
@@ -23,6 +24,7 @@ export function Home({ onSession }: { onSession: () => void }) {
   const [links, setLinks] = useState<Link[]>();
   const [adding, setAdding] = useState<Link['kind']>();
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const fail = (e: Error) => {
     if (e instanceof SessionError) return onSession();
@@ -52,6 +54,8 @@ export function Home({ onSession }: { onSession: () => void }) {
     <h1>Ficha & Mesa</h1>
     <div className="bar">{KINDS.map(([kind, label]) => <button key={kind} className="primary grow" aria-expanded={adding === kind}
       onClick={() => { setError(''); setAdding(adding === kind ? undefined : kind); }}>＋ Adicionar {label}</button>)}</div>
+    <button className="wide" onClick={() => setCreating(true)}>✚ Nova ficha</button>
+    {creating && <NovaFicha close={() => setCreating(false)} onDone={id => { location.hash = id; }} />}
     {adding && <form key={adding} className="card" onSubmit={add}>
       <label className="field"><span>Link da {adding}</span><input name="link" autoFocus placeholder="https://docs.google.com/spreadsheets/d/…" /></label>
       <div className="bar">

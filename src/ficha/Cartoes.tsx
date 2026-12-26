@@ -15,10 +15,10 @@ export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
   const free = useMemo(() => noChoice(e).length, [e]);
   return <>
     <p className="chip">{resumo(e)}</p>
-    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key), d => grant(d, e.items.filter((i: any) => abilityKey(i) === key)))} own={a => <div className="bar">
+    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key), d => grant(d, e.items.filter((i: any) => abilityKey(i) === key)))} own={(a, close) => <div className="bar">
       <button className="primary" disabled={busy} onClick={() => run(() => useAbility(id, f, a))}>Usar</button>
       <button disabled={busy} onClick={() => run(() => moveToTop(id, 'hab', a.row, a.name))}>Levar ao topo</button>
-      <button className="danger" disabled={busy} onClick={() => confirm(`Apagar a habilidade "${a.name}"?`) && run(() => deleteCard(id, 'hab', a.row, a.name))}>Apagar</button>
+      <button className="danger" disabled={busy} onClick={() => { if (confirm(`Apagar a habilidade "${a.name}"?`)) { close(); run(() => deleteCard(id, 'hab', a.row, a.name)); } }}>Apagar</button>
     </div>} />
     {free > 0 && <button className="wide" disabled={busy} onClick={() => run(() => addAllNoChoice(id), d => grant(d, planAll(f, db)))}>{busy ? 'Gravando…' : `Pegar todas sem escolha (${free})`}</button>}
   </>;

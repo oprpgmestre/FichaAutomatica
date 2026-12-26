@@ -39,7 +39,7 @@ export const resumo = (e: ReturnType<typeof evaluate>) => `Nível ${String(e.ctx
 
 type Status = { error: string; note: string };
 /** `own`: ações sobre um cartão que o personagem já tem (usar, levar ao topo, apagar). */
-interface MapProps { f: Ficha; db: Db; busy: boolean; status: Status; add?: (key: string) => void; own?: (card: Ability) => ReactNode }
+interface MapProps { f: Ficha; db: Db; busy: boolean; status: Status; add?: (key: string) => void; own?: (card: Ability, close: () => void) => ReactNode }
 
 /** Canvas com busca; usado direto na aba Habilidades e no pop-up da Mesa. */
 export function Mapa({ f, db, busy, status, add, own }: MapProps) {
@@ -124,7 +124,7 @@ export function Mapa({ f, db, busy, status, add, own }: MapProps) {
       {picked.motivo && <p className="warn">{picked.motivo}</p>}
       {status.error && <p className="error" role="alert">{status.error}</p>}
       {status.note && <p className="note" role="status">{status.note}</p>}
-      {card?.row && own ? own(card) : add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => { setSel(''); add(abilityKey(picked)); }}>
+      {card?.row && own ? own(card, () => setSel('')) : add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => { setSel(''); add(abilityKey(picked)); }}>
         {picked.status === 'possuida' ? 'Já escolhida' : busy ? 'Gravando…' : 'Escolher'}</button>}
     </Modal>}
   </>;

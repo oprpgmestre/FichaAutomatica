@@ -36,3 +36,6 @@ Envie a mudança para `main`: o GitHub publica e os aparelhos atualizam ao reabr
 
 ## O que o app grava na planilha
 Abas próprias: `App_Prefs` (cores e layout), `App_Notas`, `App_Imagens`, `App_Grade` (inventário), `App_Testes` (mesa).
+
+## Nova ficha
+Defina `VITE_FICHA_MODELO` (link de uma ficha **em branco**) na Vercel/Netlify e faça novo deploy. Compartilhe o modelo como leitor com quem for criar fichas. Sem a variável, o app pede o link na hora.

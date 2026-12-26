@@ -5,6 +5,7 @@ import { Card, Field, Modal, Picker, Select, rollDetail, useDelta, type Rolled }
 import { showRoll } from '../Dice';
 import { logRolls, onLogged, readRolls, toRoll, type Roll } from '../rollLog';
 import { Arvores } from '../ficha/Arvores';
+import { NovaFicha } from '../NovaFicha';
 import { abilityKey, addAbility, addAllNoChoice, evaluate, grant, loadDb, loadFicha, planAll, type Db, type Ficha } from '../ficha/model';
 import * as M from './model';
 import { Blocks } from '../blocks';
@@ -28,6 +29,7 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
   const [open, setOpen] = useState('');
   const [trees, setTrees] = useState('');
   const [manage, setManage] = useState(false);
+  const [nova, setNova] = useState<'ficha' | 'aleatoria'>();
   const [testes, setTestes] = useState<Record<string, [string, string]>>({});
   const run: Run = fn => { setNote(''); void save(d => d, async () => { const r = await fn(); if (typeof r === 'string') setNote(r); }); };
 
@@ -60,7 +62,11 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
   return <section className="mesa">
     <header className="bar"><h2>Mesa do Mestre</h2>
       <button onClick={() => run(() => M.sincronizar(id))} disabled={busy}>{busy ? 'Sincronizando…' : '⟳ Atualizar fichas'}</button>
-      <button onClick={() => setManage(true)}>⚙ Gerenciar</button></header>
+      <button onClick={() => setManage(true)}>⚙ Gerenciar</button>
+      <button onClick={() => setNova('ficha')}>✚ Nova ficha</button>
+      <button onClick={() => setNova('aleatoria')}>🎲 Nova ficha aleatória</button></header>
+    {nova && <NovaFicha aleatoria={nova === 'aleatoria'} grupos={grupos} close={() => setNova(undefined)}
+      onDone={async (ficha, grupo) => { setNote(await M.cadastrar(id, `https://docs.google.com/spreadsheets/d/${ficha}/edit`, grupo)); await refresh(); }} />}
     {error && <p className="error" role="alert">{error}</p>}
     {note && <p className="note" role="status">{note}</p>}
     <Historico ids={[id, ...registros.map(r => String(r.id)).filter(x => sheetId(x))]} />
