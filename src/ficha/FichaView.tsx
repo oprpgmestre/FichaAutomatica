@@ -22,7 +22,8 @@ export interface Ctx {
   id: string; f: Ficha;
   /** grava uma célula; `rules` recalcula as pendências */
   set: (ref: string, next: Value, rules?: boolean) => void;
-  run: (fn: () => Promise<unknown>) => void;
+  /** `optimistic` mostra o resultado antes da planilha responder */
+  run: (fn: () => Promise<unknown>, optimistic?: (f: Ficha) => Ficha) => void;
   db: Db; busy: boolean; status: { error: string; note: string };
 }
 
@@ -43,10 +44,10 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
   const at = (ref: string) => sync.peek(id, ref) ?? data.f.at(ref);
   const f: Ficha = { ...data.f, at, items: data.f.items.map(i => ({ ...i,
     ...Object.fromEntries(ITEM_CELLS.map(([k, off, col]) => [k, sync.peek(id, `Ficha!${col}${i.row + off}`) ?? i[k]])) })) };
-  const run: Ctx['run'] = fn => {
+  const run: Ctx['run'] = (fn, optimistic) => {
     setNote('');
     sync.flush();   // o que está pendente vai antes da próxima operação
-    void save(d => d, async () => { const r = await fn(); if (typeof r === 'string') setNote(r); });
+    void save(d => optimistic ? { ...d, f: optimistic(d.f) } : d, async () => { const r = await fn(); if (typeof r === 'string') setNote(r); });
   };
   const set: Ctx['set'] = (ref, next, rules) => {
     if (next !== f.at(ref)) sync.queue(id, ref, data.f.at(ref), next, rules ? recheck : undefined);
@@ -175,10 +176,12 @@ function Atributos({ id, f, set }: Ctx) {
         // enquanto um valor está sendo salvo, o total da fórmula ainda é o antigo
         const stale = [from, row].some(r => sync.peek(id, `Ficha!${bonus}${r}`) !== undefined);
         const label = str(f.at(`Ficha!${n}${row}`)), ref = `Ficha!${bonus}${row}`, v = num(f.at(ref));
-        return <div className={row === from ? 'skill head' : 'skill'} key={row}>
+        // mesma regra do destaque da planilha: base + distribuído acima de X2 (atributo) ou X3 (perícia)
+        const limit = num(f.at(row === from ? 'Ficha!X2' : 'Ficha!X3')), over = limit > 0 && num(f.at(`Ficha!${base}${row}`)) + v > limit;
+        return <div className={`skill${row === from ? ' head' : ''}${edit ? ' edit' : ''}${over ? ' over' : ''}`} key={row}>
           <button className="test-roll" disabled={edit || stale || !label} title={`Rolar ${label}`}
             onClick={() => row === from ? roll(label, atr, 0) : roll(`${label} (${head})`, atr, num(f.at(`Ficha!${total}${row}`)))}>
-            <span>{label}</span>{!edit && <Icon name="dado" />}</button>
+            <span>{label}</span>{over && <em className="badge alert" title={`Limite: ${limit}`}>⚠ máx {limit}</em>}{!edit && <Icon name="dado" />}</button>
           {edit && <><small>base {num(f.at(`Ficha!${base}${row}`))}</small>
             <button aria-label={`Menos ${label}`} onClick={() => set(ref, v - 1)}>−</button><b>{v}</b>
             <button aria-label={`Mais ${label}`} onClick={() => set(ref, v + 1)}>+</button></>}

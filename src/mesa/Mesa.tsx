@@ -5,7 +5,7 @@ import { Card, Field, Modal, Picker, Select, rollDetail, useDelta, type Rolled }
 import { showRoll } from '../Dice';
 import { logRolls, onLogged, readRolls, toRoll, type Roll } from '../rollLog';
 import { Arvores } from '../ficha/Arvores';
-import { addAbility, addAllNoChoice, loadDb, loadFicha } from '../ficha/model';
+import { abilityKey, addAbility, addAllNoChoice, evaluate, grant, loadDb, loadFicha, planAll, type Db, type Ficha } from '../ficha/model';
 import * as M from './model';
 import { Blocks } from '../blocks';
 
@@ -224,8 +224,9 @@ function ArvoresDe({ fichaId, mesa, onSession, close }: { fichaId: string; mesa:
     return { f, db };
   }, onSession);
   const [note, setNote] = useState('');
-  const run = (fn: () => Promise<unknown>) => void save(d => d, async () => { setNote(String(await fn())); await M.sincronizar(mesa, [fichaId]); });
+  const run = (fn: () => Promise<unknown>, list: (d: { f: Ficha; db: Db }) => any[]) => void save(d => ({ ...d, f: grant(d.f, list(d)) }), async () => { setNote(String(await fn())); await M.sincronizar(mesa, [fichaId]); });
   if (!data) return <Modal title="Árvores de habilidades" onClose={close}><p className={error ? 'error' : ''}>{error || 'Carregando…'}</p></Modal>;
   return <Arvores f={data.f} db={data.db} busy={busy} status={{ error, note }} close={close}
-    add={key => run(() => addAbility(fichaId, key))} addAll={() => run(() => addAllNoChoice(fichaId))} />;
+    add={key => run(() => addAbility(fichaId, key), d => evaluate(d.f, d.db).items.filter((i: any) => abilityKey(i) === key))}
+    addAll={() => run(() => addAllNoChoice(fichaId), d => planAll(d.f, d.db))} />;
 }

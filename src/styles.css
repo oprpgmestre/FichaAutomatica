@@ -22,7 +22,7 @@ button:disabled{opacity:.5;cursor:default;transform:none}
 .row b{flex:1}
 .row span{color:var(--muted)}
 input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel2);min-height:44px;padding:0 12px;min-width:0}
-textarea{padding:10px 12px;resize:vertical}
+textarea{padding:10px 12px;resize:vertical;width:100%;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
 .wide{width:100%;margin-bottom:8px}
 .grow{flex:1}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
@@ -55,7 +55,8 @@ textarea{padding:10px 12px;resize:vertical}
 .tools button{min-width:44px}
 .tools input[type=color]{width:44px;padding:4px}
 .bold{font-weight:800}.italic{font-style:italic}.underline{text-decoration:underline}.strikeThrough{text-decoration:line-through}
-.editor{min-height:120px;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap;background:var(--panel2);margin-bottom:4px}
+.editor{min-height:120px;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap;background:var(--panel2);margin-bottom:4px;max-width:100%;overflow:auto;overflow-wrap:anywhere;word-break:break-word;resize:vertical}
+.rich,.note{min-width:0;overflow-wrap:anywhere}.card{overflow-wrap:break-word}
 .player{width:100%;border:0;border-radius:10px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .gallery img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
@@ -285,7 +286,8 @@ dialog.pick.closing{animation:pick-out .13s ease-in forwards}
 .collapse-head::before{content:'▸';transition:transform .22s}
 .collapse.open>.collapse-head::before{transform:rotate(90deg)}
 .collapse-body{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .22s ease,opacity .22s,visibility .22s}
-.collapse-body>div{overflow:hidden;min-height:0}
+.collapse-body>div{overflow:hidden;min-height:0;transform:translateY(-8px) scale(.98);transform-origin:top;transition:transform .22s ease}
+.collapse.open>.collapse-body>div{transform:none}
 .collapse.open>.collapse-body{grid-template-rows:1fr;opacity:1;visibility:visible}
 /* hover: só com mouse, para não "grudar" depois de um toque. `scale` não briga com os transform de arraste */
 button,summary,.node{transition:scale .12s,transform .08s,filter .08s}
@@ -294,4 +296,19 @@ button,summary,.node{transition:scale .12s,transform .08s,filter .08s}
   button:is(.wide,.grow,.test-roll,.card):not(:disabled,:active):hover{scale:1.02}
   summary:hover,.collapse-head:hover{filter:brightness(1.25)}
 }
-@media(prefers-reduced-motion:reduce){button,summary,.node,.collapse-body,.collapse-head::before{transition:none}button:hover,.node:hover{scale:none!important}}
+@media(prefers-reduced-motion:reduce){button,summary,.node,.collapse-body,.collapse-body>div,.collapse-head::before{transition:none}button:hover,.node:hover{scale:none!important}}
+
+/* limite estourado e itens equipados */
+.badge{flex:none;padding:1px 6px;border:1px solid var(--acc);border-radius:99px;font-size:10px;font-style:normal;font-weight:700;color:var(--acc);white-space:nowrap}
+.badge.alert{border-color:var(--red);color:var(--red)}
+.skill.over{box-shadow:inset 3px 0 var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+.skill.over strong{border-color:var(--red);color:var(--red);background:var(--panel2)}
+.cellitem.worn{border-width:2px;box-shadow:inset 0 0 12px color-mix(in srgb,var(--acc) 35%,transparent)}
+.cellitem>.badge{align-self:center;font-size:9px;padding:0 4px}
+/* distribuição: nome em uma linha, controles na outra (sem sobrepor "base x") */
+.skill>.test-roll>span{min-width:0;overflow-wrap:anywhere}
+.skill.edit{flex-wrap:wrap;column-gap:8px}
+.skill.edit>.test-roll{flex:1 0 100%;min-height:28px;justify-content:flex-start;gap:8px}
+.skill.edit>.test-roll>span{flex:0 1 auto}
+.skill.edit>small{margin-right:auto;padding-left:6px;white-space:nowrap}
+.skill.edit>b{min-width:24px;text-align:center}

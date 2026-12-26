@@ -3,7 +3,8 @@ import * as sync from '../sync';
 import { Field, Modal } from '../ui';
 import { Mapa, resumo } from './Arvores';
 import { Grade, SLOTS } from './Grade';
-import { addAbility, addAllNoChoice, createItem, deleteCard, moveToTop, useAbility, evaluate, noChoice, ITEM_CELLS, str, type NewItem } from './model';
+import { vacate } from './grade';
+import { addAbility, addAllNoChoice, createItem, deleteCard, grant, moveToTop, planAll, useAbility, abilityKey, evaluate, noChoice, ITEM_CELLS, str, type NewItem } from './model';
 import type { Ctx } from './FichaView';
 
 const LABEL = { name: 'Nome', desc: 'Descrição', efeito: 'Efeito', especial: 'Especial', qtd: 'Quantidade', dano: 'Dano', nivel: 'Nível', peso: 'Peso (kg)' } as const;
@@ -14,12 +15,12 @@ export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
   const free = useMemo(() => noChoice(e).length, [e]);
   return <>
     <p className="chip">{resumo(e)}</p>
-    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key))} own={a => <div className="bar">
+    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key), d => grant(d, e.items.filter((i: any) => abilityKey(i) === key)))} own={a => <div className="bar">
       <button className="primary" disabled={busy} onClick={() => run(() => useAbility(id, f, a))}>Usar</button>
       <button disabled={busy} onClick={() => run(() => moveToTop(id, 'hab', a.row, a.name))}>Levar ao topo</button>
       <button className="danger" disabled={busy} onClick={() => confirm(`Apagar a habilidade "${a.name}"?`) && run(() => deleteCard(id, 'hab', a.row, a.name))}>Apagar</button>
     </div>} />
-    {free > 0 && <button className="wide" disabled={busy} onClick={() => run(() => addAllNoChoice(id))}>{busy ? 'Gravando…' : `Pegar todas sem escolha (${free})`}</button>}
+    {free > 0 && <button className="wide" disabled={busy} onClick={() => run(() => addAllNoChoice(id), d => grant(d, planAll(f, db)))}>{busy ? 'Gravando…' : `Pegar todas sem escolha (${free})`}</button>}
   </>;
 }
 
@@ -37,25 +38,32 @@ export function Inventario({ id, f, set, run }: Ctx) {
     setAdding(false);
   };
   const item = f.items.find(i => i.row === open);
+  const equip = (cell: string, on: boolean) => {
+    if (!item) return;
+    if (on) return set(`Ficha!${cell}`, '');
+    const equipped = SLOTS.map(([, c]) => str(f.at(`Ficha!${c}`)));
+    vacate(equipped, item.name, Number(item.qtd) || 1, SLOTS.findIndex(([, c]) => c === cell)).forEach(n => set(`Ficha!${SLOTS[n][1]}`, ''));
+    set(`Ficha!${cell}`, item.name);
+  };
   const [, used, max] = /([\d.,]+)\s*\/\s*([\d.,]+)/.exec(String(f.at('Ficha!O43')))?.map(x => Number(x.replace(',', '.'))) ?? [];
   return <>
     <div className="bar"><span className="grow">Peso: <b>{String(f.at('Ficha!O43'))}</b></span>
-      <button className="primary" onClick={() => setAdding(!adding)}>＋ Novo item</button></div>
+      <button className="primary" onClick={() => setAdding(true)}>＋ Novo item</button></div>
     {max > 0 && <div className="meter"><i style={{ width: `${Math.min(100, used / max * 100)}%`, background: used > max ? 'var(--red)' : undefined }} /></div>}
     <Field label="Dinheiro" type="number" value={f.at('Ficha!U43')} onSave={v => set('Ficha!U43', Number(v))} />
-    {adding && <form className="card" onSubmit={create}>
+    {adding && <Modal title="Novo item" onClose={() => setAdding(false)}><form onSubmit={create}>
       {ITEM_CELLS.map(([k]) => <label className="field" key={k}><span>{LABEL[k]}</span><input name={k} required={k === 'name'} defaultValue={String(EMPTY[k])} /></label>)}
       <div className="bar">
         <button type="button" className="grow" onClick={() => setAdding(false)}>Cancelar</button>
         <button className="primary grow">Criar item</button>
       </div>
-    </form>}
+    </form></Modal>}
     <input className="wide" type="search" placeholder="Pesquisar item" value={q} onChange={e => setQ(e.target.value)} />
     <Grade id={id} f={f} set={set} stale={cell => sync.peek(id, `Ficha!${cell}`) !== undefined} match={i => has(q, i.name, str(i.desc))} onOpen={i => setOpen(i.row)} />
     {item && <Modal title={item.name} onClose={() => setOpen(undefined)}>
       <div className="bar">{SLOTS.map(([label, cell]) => {
         const on = str(f.at(`Ficha!${cell}`)) === item.name;
-        return <button key={cell} className="grow" aria-pressed={on} onClick={() => set(`Ficha!${cell}`, on ? '' : item.name)}>{label}</button>;
+        return <button key={cell} className="grow" aria-pressed={on} onClick={() => equip(cell, on)}>{label}</button>;
       })}</div>
       {ITEM_CELLS.filter(([k]) => k !== 'name').map(([k, off, col]) => <Field key={k} label={LABEL[k]} area={off === 2} value={item[k]}
         onSave={v => set(`Ficha!${col}${item.row + off}`, (k === 'qtd' || k === 'nivel' || k === 'peso') && v !== '' && !isNaN(Number(v)) ? Number(v) : v)} />)}

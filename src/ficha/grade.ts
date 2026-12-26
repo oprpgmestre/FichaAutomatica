@@ -36,3 +36,9 @@ export function boxAt(x: number, y: number, grid: { left: number; top: number; w
     y: Math.max(0, round((y - (grab?.y ?? 0) - grid.top) / cw))
   };
 }
+
+/** Slots a esvaziar ao equipar no slot `to`: nunca há mais cópias equipadas do que a quantidade do item. */
+export function vacate(equipped: string[], name: string, qtd: number, to: number) {
+  const others = equipped.flatMap((n, i) => n === name && i !== to ? [i] : []);
+  return others.slice(0, Math.max(0, others.length + 1 - Math.max(1, qtd)));
+}

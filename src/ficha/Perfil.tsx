@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { appRows, batch, enqueue, put, saveAppRows, tabs, type Grid } from '../google/sheets';
+import { type Value, appRows, batch, enqueue, put, saveAppRows, tabs, type Grid } from '../google/sheets';
 import { imageUrl, trashFile, uploadImage } from '../google/drive';
 import { Card, Field } from '../ui';
 import { background, checkbox, loadFicha, range, rgb, str, wipe } from './model';
@@ -63,14 +63,7 @@ export function Perfil({ id, f, set, run }: Ctx) {
       <button className="primary wide" onClick={() => run(() => enqueue(() => addBlock(id, str(f.at('Utils!B34')) || '#f5b301', str(f.at('Utils!B37')) || '#14161b')))}>＋ Área de texto</button>
     </>}
     {part === 'Notas' && <Notas id={id} f={f} set={set} run={run} />}
-    {part === 'Trilha' && <div className="bento auto">{[27, 28, 29, 30, 31].map(r => {
-      const url = str(f.at(`Detalhes!O${r}`));
-      return <Card key={r}>
-        <Field label="Nome / tema" value={f.at(`Detalhes!M${r}`)} onSave={v => set(`Detalhes!M${r}`, v)} />
-        <Field label="Link (YouTube, Spotify ou Drive)" value={url} onSave={v => set(`Detalhes!O${r}`, v)} />
-        <Player url={url} />
-      </Card>;
-    })}</div>}
+    {part === 'Trilha' && <Trilhas id={id} f={f} set={set} run={run} />}
     {part === 'Imagens' && <Imagens id={id} f={f} set={set} run={run} />}
   </>;
 }
@@ -89,6 +82,32 @@ function Notas({ id, f, set, run }: Pick<Ctx, 'id' | 'f' | 'set' | 'run'>) {
       </Card> }))
     ]} />
     <button className="primary wide" onClick={() => change(rows => [...rows, [crypto.randomUUID(), '']])}>＋ Nota</button>
+  </>;
+}
+
+/** As 5 trilhas da ficha mais as extras (aba App_Trilhas). */
+function Trilhas({ id, f, set, run }: Pick<Ctx, 'id' | 'f' | 'set' | 'run'>) {
+  const [extra, setExtra] = useState<Grid>([]);
+  const load = () => appRows(id, 'App_Trilhas').then(setExtra);
+  useEffect(() => { void load(); }, [id]);
+  const change = (fn: (r: Grid) => Grid) => {
+    setExtra(fn);   // aparece na hora; a planilha recebe em seguida
+    run(async () => { try { await saveAppRows(id, 'App_Trilhas', ['id', 'nome', 'link'], fn); } finally { await load(); } });
+  };
+  const card = (key: string, name: Value, url: string, save: (col: 1 | 2, v: string) => void, remove?: () => void) => <Card key={key}>
+    <Field label="Nome / tema" value={name} onSave={v => save(1, v)} />
+    <Field label="Link (YouTube, Spotify ou Drive)" value={url} onSave={v => save(2, v)} />
+    <Player url={url} />
+    {remove && <button className="danger" onClick={remove}>Apagar</button>}
+  </Card>;
+  return <>
+    <div className="bento auto">
+      {[27, 28, 29, 30, 31].map(r => card(`f${r}`, f.at(`Detalhes!M${r}`), str(f.at(`Detalhes!O${r}`)), (col, v) => set(`Detalhes!${col === 1 ? 'M' : 'O'}${r}`, v)))}
+      {extra.filter(r => r[0]).map(([key, name, url]) => card(String(key), name ?? '', str(url),
+        (col, v) => change(rows => rows.map(r => r[0] === key ? [0, 1, 2].map(c => c === col ? v : r[c] ?? '') : r)),
+        () => confirm('Apagar trilha?') && change(rows => rows.filter(r => r[0] !== key))))}
+    </div>
+    <button className="primary wide" onClick={() => { const key = crypto.randomUUID(); change(rows => [...rows, [key, '', '']]); }}>＋ Nova trilha</button>
   </>;
 }
 

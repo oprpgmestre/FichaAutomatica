@@ -186,21 +186,25 @@ export function cardHeights(widths: number[], values: Record<string, Value>) {
   return h;
 }
 
-/** Copia o molde de Utils para o primeiro espaço livre e preenche. `fields`: [linha, coluna, valor] */
-async function addCard(id: string, kind: 'hab' | 'item', fields: [number, number, Value][], extra: (row: number, sheetId: number) => object[] = () => []) {
+/** Copia o molde de Utils para os primeiros espaços livres e preenche, tudo num único batchUpdate. `fields`: [linha, coluna, valor] */
+async function addCards(id: string, kind: 'hab' | 'item', list: [number, number, Value][][]) {
   const [[cards], t] = await Promise.all([read(id, [`Ficha!B${CARD0}:U`]), tabs(id)]);
   const [col, width, mold] = kind === 'hab' ? [2, 9, 2] : [12, 10, 10];
-  let i = 0;
-  while (str(cards[i]?.[col - 2])) i += STEP;
-  const row = CARD0 + i, f = t.Ficha;
-  const requests: object[] = [];
-  if (row + STEP - 1 > f.rows) { requests.push({ appendDimension: { sheetId: f.sheetId, dimension: 'ROWS', length: row + STEP - 1 - f.rows } }); }
-  requests.push({ copyPaste: { source: range(t.Utils.sheetId, mold, 14, 5, width), destination: range(f.sheetId, row, col, 5, width), pasteType: 'PASTE_NORMAL' } });
-  cardHeights(f.widths, Object.fromEntries(fields.map(([off, c, v]) => [`${off}:${c}`, v]))).forEach((pixelSize, n) => requests.push({ updateDimensionProperties: {
-    range: { sheetId: f.sheetId, dimension: 'ROWS', startIndex: row - 1 + n, endIndex: row + n }, properties: { pixelSize }, fields: 'pixelSize' } }));
-  await batch(id, [...requests, ...extra(row, f.sheetId)]);
-  const letter = (c: number) => String.fromCharCode(64 + c);
-  await put(id, fields.map(([off, c, v]) => ({ range: `Ficha!${letter(c)}${row + off}`, values: [[v]] })));
+  const f = t.Ficha, requests: object[] = [];
+  const cell = (v: Value) => v === '' || v == null ? {} : { userEnteredValue: typeof v === 'number' ? { numberValue: v } : typeof v === 'boolean' ? { boolValue: v } : { stringValue: String(v) } };
+  let i = 0, last = f.rows;
+  for (const fields of list) {
+    while (str(cards[i]?.[col - 2])) i += STEP;
+    const row = CARD0 + i, end = row + STEP - 1;
+    i += STEP;
+    if (end > last) { requests.push({ appendDimension: { sheetId: f.sheetId, dimension: 'ROWS', length: end - last } }); last = end; }
+    requests.push({ copyPaste: { source: range(t.Utils.sheetId, mold, 14, 5, width), destination: range(f.sheetId, row, col, 5, width), pasteType: 'PASTE_NORMAL' } });
+    cardHeights(f.widths, Object.fromEntries(fields.map(([off, c, v]) => [`${off}:${c}`, v]))).forEach((pixelSize, n) => requests.push({ updateDimensionProperties: {
+      range: { sheetId: f.sheetId, dimension: 'ROWS', startIndex: row - 1 + n, endIndex: row + n }, properties: { pixelSize }, fields: 'pixelSize' } }));
+    if (kind === 'hab') requests.push(checkbox(range(f.sheetId, row + 4, 7, 1, 1)));
+    fields.forEach(([off, c, v]) => requests.push({ updateCells: { range: range(f.sheetId, row + off, c, 1, 1), fields: 'userEnteredValue', rows: [{ values: [cell(v)] }] } }));
+  }
+  if (requests.length) await batch(id, requests);
 }
 
 export type NewItem = Omit<Item, 'row'>;
@@ -209,7 +213,7 @@ export const createItem = (id: string, item: NewItem) => enqueue(async () => {
   if (!name) throw new Error('Dê um nome ao item.');
   const [cards] = await read(id, [`Ficha!B${CARD0}:U`]);
   if (parseCards(cards).items.some(i => i.name === name)) throw new Error(`Já existe um item chamado "${name}".`);
-  await addCard(id, 'item', ITEM_CELLS.map(([k, off, col]) => [off, a1(col + '1').c + 1, item[k]]));
+  await addCards(id, 'item', [ITEM_CELLS.map(([k, off, col]) => [off, a1(col + '1').c + 1, item[k]])]);
 });
 
 // ---------- habilidades (Habilidades_.gs) ----------
@@ -233,10 +237,25 @@ export function noChoice({ ctx, items, res }: ReturnType<typeof evaluate>) {
   });
 }
 
-async function addAbilityCard(id: string, it: any) {
-  await addCard(id, 'hab', [[0, 2, it.nome], [2, 2, it.efeito], [2, 9, it.acao], [3, 2, it.tipo === 'Akuma no Mi' ? 'Slots por uso' : 'Efeito extra'],
-    [4, 2, it.extra], [4, 9, it.custo], [4, 10, it.origemTexto], [4, 7, false]],
-    (row, sheetId) => [checkbox(range(sheetId, row + 4, 7, 1, 1))]);
+const abilityFields = (it: any): [number, number, Value][] => [[0, 2, it.nome], [2, 2, it.efeito], [2, 9, it.acao], [3, 2, it.tipo === 'Akuma no Mi' ? 'Slots por uso' : 'Efeito extra'],
+  [4, 2, it.extra], [4, 9, it.custo], [4, 10, it.origemTexto], [4, 7, false]];
+
+/** Ficha com as habilidades já na tela, antes da planilha responder (row 0 = ainda gravando). */
+export const grant = (f: Ficha, list: any[]): Ficha => ({ ...f, cards: [...f.cards], abilities: [...f.abilities, ...list.map(it => ({
+  row: 0, name: str(it.nome), effect: str(it.efeito), action: str(it.acao), extra: str(it.extra), cost: str(it.custo), origin: str(it.origemTexto) }))] });
+
+/** Todas as habilidades sem escolha, incluindo as que se liberam em sequência. */
+export function planAll(f: Ficha, db: Db) {
+  const picked: any[] = [];
+  for (let round = 0, now = f; round < 8; round++) {
+    const e = evaluate(now, db);
+    const have = new Set(e.ctx.possuidas.map(p => p.nome));
+    const next = noChoice(e).filter((i: any) => !have.has(i.nome) && !!have.add(i.nome));
+    if (!next.length) break;
+    picked.push(...next);
+    now = grant(now, next);
+  }
+  return picked;
 }
 
 export const addAbility = (id: string, key: string) => enqueue(async () => {
@@ -246,21 +265,15 @@ export const addAbility = (id: string, key: string) => enqueue(async () => {
   if (!it) throw new Error('Habilidade não encontrada.');
   if (it.status !== 'disponivel') throw new Error(it.status === 'possuida' ? 'Você já tem esta habilidade.' : it.motivo || 'Habilidade indisponível.');
   if (e.ctx.possuidas.some(p => p.nome === it.nome)) throw new Error(`"${it.nome}" já está na ficha.`);
-  await addAbilityCard(id, it);
+  await addCards(id, 'hab', [abilityFields(it)]);
   await updatePending(id);
   return `"${it.nome}" adicionada.`;
 });
 
 export const addAllNoChoice = (id: string) => enqueue(async () => {
   const db = await loadDb(id);
-  let added = 0;
-  for (let round = 0; round < 8; round++) {
-    const e = evaluate(await loadFicha(id), db);
-    const have = new Set(e.ctx.possuidas.map(p => p.nome));
-    const next = noChoice(e).filter((i: any) => !have.has(i.nome) && !!have.add(i.nome));
-    if (!next.length) break;
-    for (const it of next) { await addAbilityCard(id, it); added++; }
-  }
+  const list = planAll(await loadFicha(id), db);
+  await addCards(id, 'hab', list.map(abilityFields));
   await updatePending(id);
-  return `${added} habilidade(s) adicionada(s).`;
+  return `${list.length} habilidade(s) adicionada(s).`;
 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { appRows, enqueue, saveAppRows } from '../google/sheets';
 import { num, str, type Ficha, type Item } from './model';
-import { arrange, boxAt, COLS, fits, sizeFor, type Box } from './grade';
+import { arrange, boxAt, COLS, fits, sizeFor, vacate, type Box } from './grade';
 
 export const SLOTS = [['Mão esquerda', 'I25'], ['Mão direita', 'L25'], ['Corpo', 'I30']] as const;
 const DETAIL: Record<string, [string, string, string]> = { I25: ['I26', 'I28', 'K28'], L25: ['L26', 'L28', 'N28'] };
@@ -41,9 +41,8 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
 
   if (!saved) return <p>Carregando inventário…</p>;
   const equipped = SLOTS.map(([, cell]) => str(f.at(`Ficha!${cell}`)));
-  // quem está equipado sai da grade, salvo se sobrarem unidades
-  const loose = f.items.filter(i => equipped.filter(n => n === i.name).length < Math.max(1, num(i.qtd)));
-  const boxes = arrange(loose.map(i => ({ key: i.name, peso: num(i.peso) })), saved);
+  // equipado continua no inventário, só ganha a marca
+  const boxes = arrange(f.items.map(i => ({ key: i.name, peso: num(i.peso) })), saved);
 
   const place = (name: string, box: Box) => {
     setSaved({ ...boxes, [name]: box });
@@ -59,7 +58,11 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
   const equip = (name: string, from: string, to: string) => {
     if (from === to) return;
     if (from) set(`Ficha!${from}`, '');
-    if (to) set(`Ficha!${to}`, name);
+    if (!to) return;
+    const rest = SLOTS.map(([, cell], n) => cell === from ? '' : equipped[n]);
+    vacate(rest, name, num(f.items.find(i => i.name === name)?.qtd), SLOTS.findIndex(([, cell]) => cell === to))
+      .forEach(n => set(`Ficha!${SLOTS[n][1]}`, ''));
+    set(`Ficha!${to}`, name);
   };
 
   /** onde o item cairia agora: a prévia e o soltar usam a mesma conta */
@@ -75,7 +78,7 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
     return { box, ok: fits(box, others(d.name)) };
   };
   const over = drag?.moved ? target(drag) : {};
-  const rows = Math.max(4, ...[...Object.values(boxes), ...(over.box ? [over.box] : [])].map(b => b.y + b.h)) + 1;
+  const rows = Math.max(4, ...[...Object.values(boxes), ...(over.box ? [over.box] : [])].map(b => b.y + b.h)) + 2;   // sempre sobra espaço: o limite é o peso
 
   const down = (name: string, from: string) => (e: PointerEvent<HTMLElement>) => {
     if (e.button) return;
@@ -94,9 +97,9 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
     if (!drag.moved) { const item = f.items.find(i => i.name === drag.name); if (item) onOpen(item); return; }
     const { slot, box, ok } = target({ ...drag, x: e.clientX, y: e.clientY });
     if (slot) return equip(drag.name, drag.from, slot);
-    if (!box || !ok) return;   // lugar ocupado: volta para onde estava
-    if (drag.from) equip(drag.name, drag.from, '');
-    place(drag.name, box);
+    if (!box) return;
+    if (drag.from) equip(drag.name, drag.from, '');   // soltar na grade desequipa
+    if (ok) place(drag.name, box);   // lugar ocupado: fica onde estava
   };
   const resize = (name: string, next: Box) => {
     const x = Math.min(next.x, COLS - next.w);
@@ -123,12 +126,12 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
     {str(f.at('Ficha!I31')) && <p className="pre chip">{str(f.at('Ficha!I31'))}</p>}
     <div className="grid" style={{ gridTemplateRows: `repeat(${rows}, var(--cell))` }}>
       {over.box && <div className={over.ok ? 'snap' : 'snap no'} aria-hidden style={{ gridArea: `${over.box.y + 1} / ${over.box.x + 1} / span ${over.box.h} / span ${over.box.w}` }} />}
-      {loose.map(i => {
-        const b = boxes[i.name], h = handlers(i.name, '');
-        return <div key={i.row} className={match(i) ? 'cellitem' : 'cellitem dim'} style={{ gridArea: `${b.y + 1} / ${b.x + 1} / span ${b.h} / span ${b.w}`, ...h.style }}
-          role="button" tabIndex={0} aria-label={i.name} onPointerDown={h.onPointerDown} onPointerMove={h.onPointerMove} onPointerUp={h.onPointerUp}
+      {f.items.map(i => {
+        const b = boxes[i.name], h = handlers(i.name, ''), worn = equipped.includes(i.name);
+        return <div key={i.row} className={`cellitem${match(i) ? '' : ' dim'}${worn ? ' worn' : ''}`} style={{ gridArea: `${b.y + 1} / ${b.x + 1} / span ${b.h} / span ${b.w}`, ...h.style }}
+          role="button" tabIndex={0} aria-label={worn ? `${i.name} (equipado)` : i.name} onPointerDown={h.onPointerDown} onPointerMove={h.onPointerMove} onPointerUp={h.onPointerUp}
           onPointerCancel={h.onPointerCancel} onKeyDown={h.onKeyDown}>
-          <b>{i.name}</b><small>{num(i.qtd) > 1 ? `×${i.qtd} · ` : ''}{num(i.peso)} kg</small>
+          {worn && <em className="badge">Equipado</em>}<b>{i.name}</b><small>{num(i.qtd) > 1 ? `×${i.qtd} · ` : ''}{num(i.peso)} kg</small>
           <button className="size" aria-label={`Mudar tamanho de ${i.name}`} onPointerDown={e => e.stopPropagation()}
             onClick={() => resize(i.name, { ...b, ...nextSize(b) })}>⤡</button>
         </div>;

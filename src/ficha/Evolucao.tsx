@@ -2,7 +2,7 @@ import { showRoll } from '../Dice';
 import { useState } from 'react';
 import { enqueue, put, write } from '../google/sheets';
 import { Icon, type IconName } from '../icons';
-import { Card, Field, Picker, Select } from '../ui';
+import { Card, Collapse, Field, Picker, Select } from '../ui';
 import { num, str, updatePending, type Db } from './model';
 import type { Ctx } from './FichaView';
 
@@ -56,7 +56,7 @@ function Escolhas({ id, f, db, run, close }: Ctx & { db: Db; close: () => void }
       {badge && <span className="pill">{badge}</span>}
       {bonus.map((b, j) => b.origem === label && aloc[j] && aloc[j] !== 'Nenhum' ? <span className="pill" key={j}>{b.value > 0 ? '+' : ''}{b.value} {aloc[j]}</span> : null)}
     </div>
-    {text && <details><summary className="chip">Descrição</summary><p className="chip">{text}</p></details>}
+    {text && <Collapse className="chip" title="Descrição"><p className="chip">{text}</p></Collapse>}
   </div>;
   return <Card title="Escolhas">
     <div className="choices">
@@ -82,14 +82,14 @@ export function Evolucao(p: Ctx) {
   if (choosing) return <Escolhas {...p} close={() => setChoosing(false)} />;
   const spare = num(f.at('Ficha!U39')), bought = num(f.at('Ficha!U41'));
 
-  const slot = (delta: number) => run(async () => {
-    await write(id, [{ range: 'Ficha!U41', expected: f.at('Ficha!U41'), next: bought + delta }]);
-    if (delta < 0) {
-      const max = num(f.at('Ficha!L12')) - 1;
-      if (num(f.at('Ficha!K12')) > max) await write(id, [{ range: 'Ficha!K12', expected: f.at('Ficha!K12'), next: Math.max(0, max) }]);
-    }
-    await updatePending(id);
-  });
+  const slot = (delta: number) => {
+    const max = num(f.at('Ficha!L12')) + delta;
+    const cells = [{ range: 'Ficha!U41', expected: f.at('Ficha!U41'), next: bought + delta }];
+    if (delta < 0 && num(f.at('Ficha!K12')) > max) cells.push({ range: 'Ficha!K12', expected: f.at('Ficha!K12'), next: Math.max(0, max) });
+    const shown: Record<string, number> = { ...Object.fromEntries(cells.map(c => [c.range, c.next])), 'Ficha!U39': spare - delta, 'Ficha!L12': max };
+    run(async () => { await write(id, cells); await updatePending(id); },
+      d => ({ ...d, at: (ref: string) => shown[ref] ?? d.at(ref) }));
+  };
   const manual = ['Corpo 1', 'Corpo 3'].includes(str(f.at('Utils!B5')));
   const d4Rows = Array.from({ length: 20 }, (_, i) => 22 + i).filter(r => num(f.at(`Extras!H${r}`)) > 0);
 

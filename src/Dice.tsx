@@ -25,7 +25,16 @@ export function Dice() {
     if (!calm) { setFace(1); spin = setInterval(() => setFace(1 + Math.floor(Math.random() * 20)), 70); } else setFace(undefined);
     const stop = setTimeout(() => { clearInterval(spin); setFace(undefined); navigator.vibrate?.(roll.crit || roll.fumble ? [60, 40, 90] : 30); }, calm ? 0 : 750);
     const close = setTimeout(() => setRoll(undefined), 4500);
-    return () => { clearInterval(spin); clearTimeout(stop); clearTimeout(close); };
+    // Esc durante o giro mostra o resultado na hora (sem fechar o pop-up que estiver atrás)
+    let done = calm;
+    const skip = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || done) return;
+      e.preventDefault(); e.stopPropagation();
+      done = true; clearInterval(spin); clearTimeout(stop); setFace(undefined);
+    };
+    const settled = setTimeout(() => { done = true; }, 750);
+    addEventListener('keydown', skip, true);
+    return () => { clearInterval(spin); clearTimeout(stop); clearTimeout(close); clearTimeout(settled); removeEventListener('keydown', skip, true); };
   }, [roll]);
   if (!roll) return <div aria-live="polite" />;
   const rolling = face !== undefined;

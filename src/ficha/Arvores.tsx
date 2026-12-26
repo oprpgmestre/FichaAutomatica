@@ -124,7 +124,7 @@ export function Mapa({ f, db, busy, status, add, own }: MapProps) {
       {picked.motivo && <p className="warn">{picked.motivo}</p>}
       {status.error && <p className="error" role="alert">{status.error}</p>}
       {status.note && <p className="note" role="status">{status.note}</p>}
-      {card && own ? own(card) : add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => add(abilityKey(picked))}>
+      {card?.row && own ? own(card) : add && <button className="primary wide" disabled={busy || picked.status !== 'disponivel'} onClick={() => { setSel(''); add(abilityKey(picked)); }}>
         {picked.status === 'possuida' ? 'Já escolhida' : busy ? 'Gravando…' : 'Escolher'}</button>}
     </Modal>}
   </>;
