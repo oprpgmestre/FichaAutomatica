@@ -35,3 +35,10 @@ test('repete em 429 e avisa sessão expirada', async () => {
   expect(await read('x', ['A1'])).toEqual([[]]);
   await expect(read('x', ['A1'])).rejects.toBeInstanceOf(SessionError);
 });
+test('401 renova o token e repete a chamada', async () => {
+  const auth = await import('./auth');
+  const renew = vi.spyOn(auth, 'renew').mockResolvedValueOnce(true);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({}, 401)).mockResolvedValueOnce(json({ valueRanges: [{}] })));
+  expect(await read('x', ['A1'])).toEqual([[]]);
+  expect(renew).toHaveBeenCalledOnce();
+});

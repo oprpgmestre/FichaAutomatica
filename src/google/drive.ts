@@ -1,8 +1,11 @@
-import { clearToken, getToken } from './auth';
+import { clearToken, getToken, renew, type User } from './auth';
 import { SessionError } from './sheets';
 
 async function call(url: string, init: RequestInit) {
-  const res = await fetch(url, { ...init, cache: 'no-store', headers: { Authorization: `Bearer ${getToken()}`, ...init.headers } });
+  const used = getToken();
+  const send = (token: string) => fetch(url, { ...init, cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...init.headers } });
+  let res = await send(used);
+  if (res.status === 401 && await renew(used)) res = await send(getToken());
   if (res.status === 401) { clearToken(); throw new SessionError('Sessão expirada. Entre novamente.'); }
   if (!res.ok) throw new Error(`Erro ${res.status} no Google Drive.`);
   return res.status === 204 ? null : res.json();
@@ -50,4 +53,10 @@ export function changeLinks(change: (links: Link[]) => Link[]): Promise<Link[]> 
   });
   queue = next.catch(() => {});
   return next;
+}
+
+/** Nome e e-mail de quem entrou (não precisa de permissão extra). */
+export async function loadUser(): Promise<User> {
+  const { user } = await call('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)', {});
+  return { name: user.displayName ?? '', email: user.emailAddress ?? '' };
 }

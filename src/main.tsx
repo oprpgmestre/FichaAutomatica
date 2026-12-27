@@ -1,7 +1,8 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
-import { getToken, initAuth, signIn } from './google/auth';
+import { getToken, getUser, hasSession, initAuth, renew, restore, setUser, signIn, signOut } from './google/auth';
+import { loadUser } from './google/drive';
 import { activity, meta, sheetId } from './google/sheets';
 import { SyncStatus } from './SyncStatus';
 import { Dice } from './Dice';
@@ -36,14 +37,26 @@ const fromHash = () => sheetId(location.hash.slice(1));
 
 function App() {
   const [ready, setReady] = useState(false);
-  const [logged, setLogged] = useState(false);
+  const [logged, setLogged] = useState(restore);
+  // havia sessão vencida: tenta renovar antes de mostrar o login
+  const [checking, setChecking] = useState(() => !logged && hasSession());
+  const [user, setName] = useState(getUser);
   const [id, setId] = useState(fromHash);
   const [found, setFound] = useState<{ id: string; kind: 'ficha' | 'mesa' }>();
   const kind = found?.id === id ? found.kind : undefined;
   const [error, setError] = useState('');
   const [session, setSession] = useState(0);
 
-  useEffect(() => { initAuth().then(() => setReady(true), e => setError(e.message)); }, []);
+  useEffect(() => {
+    initAuth().then(async () => {
+      setReady(true);
+      if (checking && await renew()) setLogged(true);
+      setChecking(false);
+    }, e => { setError(e.message); setChecking(false); });
+  }, []);
+  useEffect(() => {
+    if (logged && !user) loadUser().then(u => { setUser(u); setName(u); }, () => {});
+  }, [logged]);
   useEffect(() => {
     const on = () => setId(fromHash());
     addEventListener('hashchange', on);
@@ -63,12 +76,15 @@ function App() {
   }, [id, logged]);
 
   const onSession = useCallback(() => setLogged(false), []);
+  const logout = () => { signOut(); setName(undefined); setFound(undefined); setLogged(false); location.hash = ''; };
   const login = () => signIn().then(() => { setError(''); setLogged(true); setSession(n => n + 1); }, e => setError(e.message));
   return <main>
     {/* sessão expirada com a tela aberta: só o botão, sem desmontar nada */}
-    {!logged && !kind && <Login ready={ready} onLogin={login} error={error} />}
+    {!logged && checking && <p className="chip">Restaurando sua sessão…</p>}
+    {!logged && !checking && !kind && <Login ready={ready} onLogin={login} error={error} />}
     {!logged && kind && <div className="bar"><button className="primary" disabled={!ready} onClick={login}>Entrar com Google</button></div>}
     {error && (logged || kind) && <p className="error" role="alert">{error}</p>}
+    {logged && !id && <div className="bar"><span className="grow chip">{user?.name || user?.email}</span><button onClick={logout}>Sair</button></div>}
     {logged && !id && <Home key={session} onSession={onSession} />}
     <PrefsProvider id={logged && kind ? id : ''}>
       {logged && id && <div className="bar"><button onClick={() => history.length > 1 ? history.back() : (location.hash = '')}>← Voltar</button>{kind && <Tools id={id} ficha={kind === 'ficha'} />}</div>}

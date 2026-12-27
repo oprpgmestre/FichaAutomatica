@@ -119,7 +119,9 @@ body{font-size:calc(16px * var(--scale,1))}
 .block{min-width:0}
 .block>.content>*{margin-top:0;margin-bottom:0}
 .block.editing{outline:2px dashed var(--acc);outline-offset:1px;border-radius:12px}
-.handle{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;padding:4px}
+.block{position:relative}
+/* sobreposta ao card: organizar não muda a altura, então nada sai do lugar ao concluir */
+.handle{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;gap:4px;justify-content:center;padding:4px;background:color-mix(in srgb,var(--bg) 75%,transparent);border-radius:12px 12px 0 0}
 .handle button{min-height:36px;padding:0 10px}
 .grip{touch-action:none;cursor:grab;flex:1;min-width:40px}
 .content[inert]{opacity:.55}

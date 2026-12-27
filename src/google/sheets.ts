@@ -1,4 +1,4 @@
-import { clearToken, getToken } from './auth';
+import { clearToken, getToken, renew } from './auth';
 
 export type Value = string | number | boolean;
 export type Grid = Value[][];
@@ -19,14 +19,18 @@ async function call<T>(path: string, body?: unknown, retry = true): Promise<T> {
 }
 
 async function request<T>(path: string, body?: unknown, retry = true): Promise<T> {
+  let renewed = false;
   for (let attempt = 0; ; attempt++) {
+    const used = getToken();
     const res = await fetch(API + path, {
       method: body ? 'POST' : 'GET',
       cache: 'no-store',
-      headers: { Authorization: `Bearer ${getToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${used}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
     if (res.ok) return res.json();
+    // 401 = nada foi executado: renovar e repetir é seguro
+    if (res.status === 401 && !renewed && await renew(used)) { renewed = true; continue; }
     if (res.status === 401) { clearToken(); throw new SessionError('Sessão expirada. Entre novamente.'); }
     // estrutura (inserir linhas/abas) não é repetível: retry = false
     if ((res.status === 429 || res.status >= 500) && retry && attempt < 3) {
