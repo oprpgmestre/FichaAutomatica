@@ -40,6 +40,7 @@ export function signOut() {
   if (token) (window as any).google?.accounts.oauth2.revoke(token, () => {});
   token = '';
   store();
+  try { Object.keys(localStorage).filter(k => k.startsWith('ficha.cache.')).forEach(k => localStorage.removeItem(k)); } catch { /* sem armazenamento */ }
 }
 
 /** Carrega o GIS antes do clique, para o popup não ser bloqueado. */

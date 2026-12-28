@@ -4,7 +4,8 @@ import { SessionError } from './google/sheets';
 const EVERY_MS = 60_000;
 
 /** Carrega, atualiza (botão, ao voltar ao app e a cada 60 s) e grava de forma otimista. */
-export function useSheet<T>(key: string, load: () => Promise<T>, onSession: () => void) {
+/** `cache`: nome para guardar a última leitura neste aparelho e mostrá-la na hora ao reabrir. */
+export function useSheet<T>(key: string, load: () => Promise<T>, onSession: () => void, cache?: string) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,12 +26,13 @@ export function useSheet<T>(key: string, load: () => Promise<T>, onSession: () =
       const d = await fn.current();
       if (mine !== gen.current) return false;
       setData(d); if (!keepError) setError('');
+      if (cache) try { localStorage.setItem(`ficha.cache.${cache}`, JSON.stringify(d)); } catch { /* sem espaço: segue sem cache */ }
       return true;
     }
     catch (e) { if (mine === gen.current) fail(e); }
     finally { if (mine === gen.current) setBusy(false); }
     return false;
-  }, [fail]);
+  }, [fail, cache]);
 
   const save = useCallback(async (optimistic: (d: T) => T, send: () => Promise<void>) => {
     gen.current++; writing.current++;
@@ -45,7 +47,9 @@ export function useSheet<T>(key: string, load: () => Promise<T>, onSession: () =
   }, [fail, refresh]);
 
   useEffect(() => {
-    setData(undefined); void refresh();
+    let salvo: T | undefined;
+    if (cache) try { salvo = JSON.parse(localStorage.getItem(`ficha.cache.${cache}`) ?? 'null') ?? undefined; } catch { /* cache ilegível */ }
+    setData(salvo); void refresh();
     const tick = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(tick, EVERY_MS);
     document.addEventListener('visibilitychange', tick);

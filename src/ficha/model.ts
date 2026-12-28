@@ -277,3 +277,16 @@ export const addAllNoChoice = (id: string) => enqueue(async () => {
   await updatePending(id);
   return `${list.length} habilidade(s) adicionada(s).`;
 });
+
+/** Parte rolável do campo Dano ("2d6 + 3 cortante" → "2d6+3"); vazio se não houver dado. */
+export const dadosDe = (dano: string) => /\d*d\d+(\s*[+-]\s*(\d*d\d+|\d+))*/i.exec(dano)?.[0].replace(/\s/g, '').toLowerCase() ?? '';
+
+/** Resistência da raça na aba "Res raças" da planilha Dados (link em Utils!B31). */
+export async function resistenciaDaRaca(id: string, raca: string) {
+  const [[link]] = await read(id, ['Utils!B31']);
+  const dados = /\/d\/([\w-]{15,})/.exec(str(link?.[0]))?.[1];
+  if (!dados) throw new Error('Falta o link da planilha Dados (⚙ Configurações).');
+  const [linhas] = await read(dados, ["'Res raças'!A2:B"]);
+  const limpo = (v: unknown) => str(v).toLowerCase();
+  return linhas.filter(l => limpo(l[0]) === limpo(raca)).map(l => str(l[1])).filter(Boolean).join(' · ');
+}

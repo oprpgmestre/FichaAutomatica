@@ -1,11 +1,11 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { ConflictError, RETRY, SessionError, read, sheetId, write } from './sheets';
+import { ConflictError, LIMIT, RETRY, SessionError, read, sheetId, write } from './sheets';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let cell: unknown;
 let posts: any[];
 beforeEach(() => {
-  cell = 10; posts = []; RETRY.baseMs = 0;
+  cell = 10; posts = []; RETRY.baseMs = 0; LIMIT.intervaloMs = 0;
   vi.stubGlobal('fetch', vi.fn(async (_u: string, o: RequestInit) => {
     if (o.method === 'POST') { const b = JSON.parse(o.body as string); posts.push(b); cell = b.data[0].values[0][0]; return json({}); }
     return json({ valueRanges: [cell === '' ? {} : { values: [[cell]] }] });
@@ -41,4 +41,10 @@ test('401 renova o token e repete a chamada', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({}, 401)).mockResolvedValueOnce(json({ valueRanges: [{}] })));
   expect(await read('x', ['A1'])).toEqual([[]]);
   expect(renew).toHaveBeenCalledOnce();
+});
+test('no máximo 3 leituras ao mesmo tempo', async () => {
+  let agora = 0, pico = 0;
+  vi.stubGlobal('fetch', async () => { pico = Math.max(pico, ++agora); await new Promise(r => setTimeout(r, 5)); agora--; return json({ valueRanges: [{}] }); });
+  await Promise.all(Array.from({ length: 10 }, () => read('x', ['A1'])));
+  expect(pico).toBe(3);
 });

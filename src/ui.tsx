@@ -100,8 +100,10 @@ export function Select({ label, value, options, onSave, disabled }: { label: str
       options={[{ value: '', label: '—' }, ...(v && !all.includes(v) ? [v, ...all] : all)]} /></div>;
 }
 /** Seção recolhível com abertura e fechamento animados (altura + fade). */
-export function Collapse({ title, className = '', children }: { title: ReactNode; className?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+/** `open`/`onToggle`: quando quem usa precisa abrir por conta própria. */
+export function Collapse({ title, className = '', children, open: aberto, onToggle }: { title: ReactNode; className?: string; children: ReactNode; open?: boolean; onToggle?: (v: boolean) => void }) {
+  const [proprio, setProprio] = useState(false);
+  const open = aberto ?? proprio, setOpen = onToggle ?? setProprio;
   return <div className={`collapse ${open ? 'open ' : ''}${className}`}>
     <button type="button" className="collapse-head" aria-expanded={open} onClick={() => setOpen(!open)}>{title}</button>
     <div className="collapse-body" inert={!open}><div>{children}</div></div>
@@ -111,19 +113,33 @@ export function Collapse({ title, className = '', children }: { title: ReactNode
 export const Card = ({ title, children }: { title?: ReactNode; children: ReactNode }) =>
   <section className="card">{title && <h3>{title}</h3>}{children}</section>;
 
-export interface Rolled { total: number; detail: string; crit: boolean; fumble: boolean }
-/** crítico/falha = 20 ou 1 natural no d20 */
-export function rollDetail(expr: string, random = Math.random): Rolled {
-  let total = 0, nat = 0; const parts: string[] = [];
+/** `old`: naturais descartados pelo Foco, na ordem em que saíram */
+export interface Die { faces: number; value: number; old?: number[] }
+export interface Rolled { total: number; detail: string; crit: boolean; fumble: boolean; dice: Die[] }
+/** Foco (nível 10+): o atributo está na lista da planilha (Ficha!X5)? */
+export function focado(foco: unknown, nivel: unknown, atributo: unknown) {
+  const limpo = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  return Number(nivel) >= 10 && !!limpo(atributo) && limpo(foco).split(/[^a-z]+/).includes(limpo(atributo));
+}
+/** crítico/falha = 20 ou 1 natural no d20. Com `foco`, o d20 é rolado de novo enquanto o natural for 2–5. */
+export function rollDetail(expr: string, random = Math.random, foco = false): Rolled {
+  let total = 0, nat = 0; const parts: string[] = [], dice: Die[] = [];
   for (const [, sign, n, faces, flat] of expr.matchAll(/([+-]?)(?:(\d*)d(\d+)|(\d+))/g)) {
     const s = sign === '-' ? -1 : 1;
     if (faces) {
-      const r = Array.from({ length: Number(n || 1) }, () => 1 + Math.floor(random() * Number(faces)));
-      if (faces === '20' && !nat) nat = r[0];
-      parts.push(`${sign}d${faces}[${r}]`); total += s * r.reduce((a, b) => a + b, 0);
+      const um = () => 1 + Math.floor(random() * Number(faces));
+      const r = Array.from({ length: Number(n || 1) }, (): Die => {
+        const old: number[] = [];
+        let value = um();
+        while (foco && faces === '20' && value >= 2 && value <= 5) { old.push(value); value = um(); }
+        return old.length ? { faces: 20, value, old } : { faces: Number(faces), value };
+      });
+      dice.push(...r);
+      if (faces === '20' && !nat) nat = r[0].value;
+      parts.push(`${sign}d${faces}[${r.map(d => [...d.old ?? [], d.value].join('→'))}]`); total += s * r.reduce((a, d) => a + d.value, 0);
     } else { parts.push(sign + flat); total += s * Number(flat); }
   }
-  return { total, detail: parts.join(' '), crit: nat === 20, fumble: nat === 1 };
+  return { total, detail: parts.join(' '), crit: nat === 20, fumble: nat === 1, dice };
 }
 
 /** Mudou o número? devolve quanto, para animar (+2 / −1). */

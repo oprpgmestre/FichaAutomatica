@@ -8,7 +8,26 @@ export class SessionError extends Error {}
 export class ConflictError extends Error {}
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
-export const RETRY = { baseMs: 800 };
+export const RETRY = { baseMs: 1000 };
+
+// cota do Google: ~60 leituras por minuto por usuário. As leituras fazem fila em vez de estourar.
+export const LIMIT = { simultaneas: 3, porMinuto: 55, intervaloMs: 100 };
+let ativas = 0;
+const inicios: number[] = [], espera: (() => void)[] = [];
+const dormir = (ms: number) => new Promise(r => setTimeout(r, ms));
+async function vaga() {
+  while (ativas >= LIMIT.simultaneas) await new Promise<void>(r => espera.push(r));
+  ativas++;
+  for (;;) {
+    const agora = Date.now();
+    while (inicios.length && agora - inicios[0] >= 60_000) inicios.shift();
+    const falta = Math.max(inicios.length >= LIMIT.porMinuto ? inicios[0] + 60_000 - agora : 0, (inicios[inicios.length - 1] ?? 0) + LIMIT.intervaloMs - agora);
+    if (falta <= 0) break;
+    await dormir(falta);
+  }
+  inicios.push(Date.now());
+}
+const liberar = () => { ativas--; espera.shift()?.(); };
 
 /** o indicador "Salvando…" escuta todas as gravações */
 export const activity = { on: (_active: boolean) => {} };
@@ -22,23 +41,29 @@ async function request<T>(path: string, body?: unknown, retry = true): Promise<T
   let renewed = false;
   for (let attempt = 0; ; attempt++) {
     const used = getToken();
-    const res = await fetch(API + path, {
-      method: body ? 'POST' : 'GET',
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${used}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined
-    });
+    if (!body) await vaga();
+    let res: Response;
+    try {
+      res = await fetch(API + path, {
+        method: body ? 'POST' : 'GET',
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${used}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } finally { if (!body) liberar(); }
     if (res.ok) return res.json();
     // 401 = nada foi executado: renovar e repetir é seguro
     if (res.status === 401 && !renewed && await renew(used)) { renewed = true; continue; }
     if (res.status === 401) { clearToken(); throw new SessionError('Sessão expirada. Entre novamente.'); }
     // estrutura (inserir linhas/abas) não é repetível: retry = false
-    if ((res.status === 429 || res.status >= 500) && retry && attempt < 3) {
-      await new Promise(r => setTimeout(r, RETRY.baseMs * 2 ** attempt));
+    // 429 (cota): espera dobrando até passar de um minuto; 5xx: três tentativas
+    if (retry && (res.status === 429 && attempt < 6 || res.status >= 500 && attempt < 3)) {
+      await dormir(RETRY.baseMs * 2 ** attempt * (1 + Math.random() / 4));
       continue;
     }
     if (res.status === 403) throw new Error('Sem permissão nesta planilha. Peça acesso ao dono (editor para alterar).');
     if (res.status === 404) throw new Error('Planilha não encontrada. Confira o link.');
+    if (res.status === 429) throw new Error('O Google limitou as leituras por agora. Aguarde um minuto e atualize.');
     const info = await res.json().catch(() => null);
     throw new Error(info?.error?.message ?? `Erro ${res.status} na API do Google.`);
   }
@@ -74,11 +99,11 @@ export const batch = (id: string, requests: object[]) => call<any>(`${id}:batchU
 export const grid = (id: string, range: string, fields: string) =>
   call<any>(`${id}?ranges=${encodeURIComponent(range)}&fields=${encodeURIComponent(fields)}`);
 
-export interface Tab { sheetId: number; rows: number; widths: number[] }
+export interface Tab { sheetId: number; rows: number; cols: number; widths: number[] }
 export async function tabs(id: string): Promise<Record<string, Tab>> {
-  const r = await call<any>(`${id}?fields=sheets(properties(sheetId,title,gridProperties.rowCount),data.columnMetadata.pixelSize)`);
+  const r = await call<any>(`${id}?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),data.columnMetadata.pixelSize)`);
   return Object.fromEntries(r.sheets.map((s: any) => [s.properties.title, {
-    sheetId: s.properties.sheetId, rows: s.properties.gridProperties?.rowCount ?? 1000,
+    sheetId: s.properties.sheetId, rows: s.properties.gridProperties?.rowCount ?? 1000, cols: s.properties.gridProperties?.columnCount ?? 26,
     widths: (s.data?.[0]?.columnMetadata ?? []).map((c: any) => c.pixelSize ?? 100)
   }]));
 }

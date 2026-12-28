@@ -1,14 +1,15 @@
+import { SLOTS } from './Grade';
 import { usePrefs } from '../prefs';
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { appRows, saveAppRows, type Grid, type Value } from '../google/sheets';
 import { Blocks, useLayout, type Block } from '../blocks';
 import { useSheet } from '../useSheet';
-import { Card, Field, Select, useDelta, NumberInput, Picker, Collapse } from '../ui';
+import { Modal, focado, Card, Field, Select, useDelta, NumberInput, Picker, Collapse } from '../ui';
 import { expressao } from '../mesa/model';
 import { showRoll } from '../Dice';
 import { Icon, type IconName } from '../icons';
 import * as sync from '../sync';
-import { ITEM_CELLS, loadDb, loadFicha, clearDb, rest, updatePending, num, str, type Db, type Ficha } from './model';
+import { dadosDe, resistenciaDaRaca, ITEM_CELLS, loadDb, loadFicha, clearDb, rest, updatePending, num, str, type Db, type Ficha } from './model';
 import { Evolucao } from './Evolucao';
 import { Habilidades, Inventario } from './Cartoes';
 import { NOTE_CELLS, Perfil, textBlocks } from './Perfil';
@@ -92,6 +93,41 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
   </div>;
 }
 
+/** Resistência da raça (planilha Dados) + extras do jogador (aba App_Resist). */
+function Resistencias({ id, raca, run }: { id: string; raca: string; run: Ctx['run'] }) {
+  const [daRaca, setRaca] = useState('');
+  const [erro, setErro] = useState('');
+  const [extra, setExtra] = useState<Grid>([]);
+  const [edit, setEdit] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setRaca(''); setErro('');
+    if (raca) resistenciaDaRaca(id, raca).then(t => live && setRaca(t), e => live && setErro(e.message));
+    return () => { live = false; };
+  }, [id, raca]);
+  const load = () => appRows(id, 'App_Resist').then(setExtra);
+  useEffect(() => { void load().catch(() => {}); }, [id]);
+  const change = (fn: (r: Grid) => Grid) => {
+    setExtra(fn);   // aparece na hora; a planilha recebe em seguida
+    run(async () => { try { await saveAppRows(id, 'App_Resist', ['id', 'texto'], fn); } finally { await load(); } });
+  };
+  const lista = extra.filter(r => r[0]);
+  return <div className="resist">
+    <div className="bar"><small>Resistências</small><button aria-label="Editar resistências extras" title="Editar resistências extras" onClick={() => setEdit(true)}>✎</button></div>
+    <p>{[daRaca, ...lista.map(r => str(r[1]))].filter(Boolean).join(' · ') || '—'}</p>
+    {erro && <p className="warn">Resistência da raça indisponível: {erro}</p>}
+    {edit && <Modal title="Resistências extras" onClose={() => setEdit(false)}>
+      {daRaca && <p className="chip">Da raça ({raca}): {daRaca}</p>}
+      {lista.map(([key, text]) => <div className="test" key={String(key)}>
+        <input defaultValue={str(text)} aria-label="Resistência" placeholder="Ex.: frio" autoFocus={!str(text)}
+          onBlur={e => { const v = e.target.value.trim(); if (v !== str(text)) change(rows => rows.map(r => r[0] === key ? [key, v] : r)); }} />
+        <button className="danger" onClick={() => change(rows => rows.filter(r => r[0] !== key))}>Apagar</button>
+      </div>)}
+      <button className="primary wide" onClick={() => { const key = crypto.randomUUID(); change(rows => [...rows, [key, '']]); }}>＋ Adicionar</button>
+    </Modal>}
+  </div>;
+}
+
 function Jogo({ id, f, db, set, run }: Ctx) {
   const { layout, editing, update } = useLayout('jogo');
   const pins = layout.x ?? [];
@@ -122,13 +158,21 @@ function Jogo({ id, f, db, set, run }: Ctx) {
     ...STATUS.map((label, i): Block => ({ key: label, node: <Stat label={label} tone={TONE[i]} now={num(f.at(`Ficha!K${9 + i}`))} max={num(f.at(`Ficha!L${9 + i}`))}
       onSet={n => set(`Ficha!K${9 + i}`, n)} /> })),
     { key: 'inspiracao', size: 2, node: <Card title={<><Icon name="inspiracao" /> Inspiração</>}><button className="star" aria-pressed={inspired} onClick={() => set('Ficha!K14', inspired ? 0 : 1)}>{inspired ? '★' : '☆'}</button></Card> },
-    { key: 'defesa', size: 2, node: <Card title={<><Icon name="defesa" /> Defesa</>}><b className="big">{String(f.at('Ficha!I16'))}</b></Card> },
+    { key: 'defesa', size: 2, node: <Card title={<><Icon name="defesa" /> Defesa</>}><b className="big">{String(f.at('Ficha!I16'))}</b><Resistencias id={id} raca={str(f.at('Utils!B4'))} run={run} /></Card> },
     { key: 'desloc', size: 2, node: <Card title={<><Icon name="desloc" /> Desloc.</>}><b className="big">{String(f.at('Ficha!K16'))}</b></Card> },
     { key: 'descanso', node: <button className="primary wide" onClick={() => confirm('Descansar? Vida, Estamina, Slot e PE voltam ao máximo.') && run(() => rest(id, f))}><Icon name="descanso" /> Descansar</button> },
+    { key: 'dano', node: <Card title={<><Icon name="dado" /> Dano</>}>
+      {SLOTS.slice(0, 2).map(([hand, cell]) => {
+        const item = f.items.find(i => i.name === str(f.at(`Ficha!${cell}`))), expr = dadosDe(str(item?.dano));
+        return <button className="wide" key={cell} disabled={!expr} onClick={() => item && showRoll(`Dano · ${item.name}`, expr, { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}>
+          {hand}: {item ? <><b>{item.name}</b> {str(item.dano) || 'sem dano'}</> : 'vazia'}</button>;
+      })}
+    </Card> },
     { key: 'teste', node: <Card title={<><Icon name="dado" /> Teste de perícia</>}>
       <Select label="Perícia" value={f.at('Ficha!I21')} options={db['Perícias'].rows.map(r => r[0])} onSave={v => set('Ficha!I21', v)} />
       <div className="bar"><b className="big">{String(f.at('Ficha!K21')) || '—'}</b>
-        <button disabled={!f.at('Ficha!K21')} onClick={() => showRoll(String(f.at('Ficha!I21')), String(f.at('Ficha!K21')), { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}><Icon name="dado" /> Rolar</button></div>
+        <button disabled={!f.at('Ficha!K21')} onClick={() => showRoll(String(f.at('Ficha!I21')), String(f.at('Ficha!K21')), { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') },
+          focado(f.at('Ficha!X5'), f.at('Ficha!D28'), db['Perícias'].rows.find(r => str(r[0]) === str(f.at('Ficha!I21')))?.[1]))}><Icon name="dado" /> Rolar</button></div>
     </Card> },
     { key: 'xp', node: <Card title={<><Icon name="xp" /> Experiência</>}>
       <Field label={`XP atual (necessário: ${f.at('Ficha!K18')})`} type="number" value={f.at('Ficha!I18')} onSave={v => set('Ficha!I18', Number(v))} />
@@ -167,8 +211,9 @@ const BLOCKS = [...[[9, 13], [14, 18], [19, 21], [22, 25]].map(r => ['B', 'C', '
 function Atributos({ id, f, set }: Ctx) {
   const [edit, setEdit] = useState(false);
   // mesma regra da fórmula Ficha!K21: dado d6 a partir do nível 15
-  const roll = (label: string, atr: number, bonus: number) =>
-    showRoll(label, expressao(atr, bonus, num(f.at('Ficha!D28')) >= 15), { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') });
+  const foco = (atributo: string) => focado(f.at('Ficha!X5'), f.at('Ficha!D28'), atributo);
+  const roll = (label: string, atr: number, bonus: number, atributo: string) =>
+    showRoll(label, expressao(atr, bonus, num(f.at('Ficha!D28')) >= 15), { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') }, foco(atributo));
   return <>
     <div className="bar">
       <span className="chip">Atributos: {String(f.at('Ficha!E30'))} livre(s) · Perícias: {String(f.at('Ficha!E31'))}</span>
@@ -182,11 +227,11 @@ function Atributos({ id, f, set }: Ctx) {
         const stale = [from, row].some(r => sync.peek(id, `Ficha!${bonus}${r}`) !== undefined);
         const label = str(f.at(`Ficha!${n}${row}`)), ref = `Ficha!${bonus}${row}`, v = num(f.at(ref));
         // mesma regra do destaque da planilha: base + distribuído acima de X2 (atributo) ou X3 (perícia)
-        const limit = num(f.at(row === from ? 'Ficha!X2' : 'Ficha!X3')), over = limit > 0 && num(f.at(`Ficha!${base}${row}`)) + v > limit;
-        return <div className={`skill${row === from ? ' head' : ''}${edit ? ' edit' : ''}${over ? ' over' : ''}`} key={row}>
+        const focused = foco(head), limit = num(f.at(row === from ? 'Ficha!X2' : 'Ficha!X3')), over = limit > 0 && num(f.at(`Ficha!${base}${row}`)) + v > limit;
+        return <div className={`skill${row === from ? ' head' : ''}${edit ? ' edit' : ''}${over ? ' over' : ''}${focused ? ' focus' : ''}`} key={row}>
           <button className="test-roll" disabled={edit || stale || !label} title={`Rolar ${label}`}
-            onClick={() => row === from ? roll(label, atr, 0) : roll(`${label} (${head})`, atr, num(f.at(`Ficha!${total}${row}`)))}>
-            <span>{label}</span>{over && <em className="badge alert" title={`Limite: ${limit}`}>⚠ máx {limit}</em>}{!edit && <Icon name="dado" />}</button>
+            onClick={() => row === from ? roll(label, atr, 0, head) : roll(`${label} (${head})`, atr, num(f.at(`Ficha!${total}${row}`)), head)}>
+            <span>{label}</span>{focused && row === from && <em className="badge focus" title="Foco: no d20, 2 a 5 é rolado de novo">◎ Foco</em>}{over && <em className="badge alert" title={`Limite: ${limit}`}>⚠ máx {limit}</em>}{!edit && <Icon name="dado" />}</button>
           {edit && <><small>base {num(f.at(`Ficha!${base}${row}`))}</small>
             <button aria-label={`Menos ${label}`} onClick={() => set(ref, v - 1)}>−</button><b>{v}</b>
             <button aria-label={`Mais ${label}`} onClick={() => set(ref, v + 1)}>+</button></>}

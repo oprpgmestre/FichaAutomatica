@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { appRows, enqueue, saveAppRows, sheetId } from '../google/sheets';
+import { read, appRows, enqueue, saveAppRows, sheetId } from '../google/sheets';
 import { useSheet } from '../useSheet';
-import { Card, Field, Modal, Picker, Select, rollDetail, useDelta, type Rolled } from '../ui';
+import { Card, Collapse, Field, Modal, Picker, Select, focado, rollDetail, useDelta, type Rolled } from '../ui';
 import { showRoll } from '../Dice';
-import { logRolls, onLogged, readRolls, toRoll, type Roll } from '../rollLog';
+import { track } from '../sync';
+import { usePrefs } from '../prefs';
+import { KEEP, logRolls, onLogged, readRolls, toRoll, type Roll } from '../rollLog';
 import { Arvores } from '../ficha/Arvores';
 import { NovaFicha } from '../NovaFicha';
 import { abilityKey, addAbility, addAllNoChoice, evaluate, grant, loadDb, loadFicha, planAll, type Db, type Ficha } from '../ficha/model';
@@ -12,7 +14,9 @@ import { Blocks } from '../blocks';
 
 const BARRAS = [['sanidade', 'Sanidade'], ['estamina', 'Estamina'], ['slot', 'Slot'], ['pe', 'PE']] as const;
 const RAPIDOS = [['vida', 'Vida'], ...BARRAS] as const;
-type Run = (fn: () => Promise<unknown>) => void;
+type Run = (fn: () => Promise<unknown>, otimista?: (d: M.Mesa) => M.Mesa) => void;
+type Mudar = (ids: string[], pedidos: () => M.Pedido[]) => void;
+const PAUSA = 700;
 
 function Barra({ r, chave, nome }: { r: M.Registro; chave: string; nome: string }) {
   const a = Number(r[chave]), max = Number(r[chave + 'Max']), p = max > 0 ? Math.max(0, Math.min(1, a / max)) : 0;
@@ -23,15 +27,16 @@ function Barra({ r, chave, nome }: { r: M.Registro; chave: string; nome: string 
 }
 
 export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: string) => void; onSession: () => void }) {
-  const { data, error, busy, refresh, save } = useSheet(id, () => M.carregar(id), onSession);
+  const { data, error, busy, refresh, save } = useSheet(id, () => M.carregar(id), onSession, `mesa.${id}`);
   const [note, setNote] = useState('');
+  const [, setVersao] = useState(0);
   const [hidden, setHidden] = useState<string[]>([]);
   const [open, setOpen] = useState('');
   const [trees, setTrees] = useState('');
   const [manage, setManage] = useState(false);
   const [nova, setNova] = useState<'ficha' | 'aleatoria'>();
   const [testes, setTestes] = useState<Record<string, [string, string]>>({});
-  const run: Run = fn => { setNote(''); void save(d => d, async () => { const r = await fn(); if (typeof r === 'string') setNote(r); }); };
+  const run: Run = (fn, otimista) => { setNote(''); void save(otimista ?? (d => d), async () => { const r = await fn(); if (typeof r === 'string') setNote(r); }); };
 
   useEffect(() => {
     enqueue(() => appRows(id, 'App_Testes')).then(rows => setTestes(Object.fromEntries(rows.map(r => [String(r[0]), [String(r[1]), String(r[2])]]))), () => {});
@@ -46,8 +51,42 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
     return () => clearInterval(t);
   }, [minutos]);
 
+  // Foco: a sincronização já traz; só busca (uma vez) o de quem ainda não foi lido
+  const altos = (data?.registros ?? []).filter(r => Number(r.nivel) >= 10 && sheetId(String(r.id))).map(r => String(r.id)).join();
+  useEffect(() => {
+    altos && altos.split(',').filter(f => !M.focos.has(f)).forEach(f => read(f, ['Ficha!X5']).then(([g]) => { M.focos.set(f, String(g[0]?.[0] ?? '')); setVersao(v => v + 1); }, () => {}));
+  }, [altos]);
+  const temFoco = (r: M.Registro, pericia: string) => focado(M.focos.get(String(r.id)), r.nivel, M.ATRIBUTOS[M.PERICIAS.find(x => x[0] === pericia)?.[1] ?? -1]);
+
+  // cliques seguidos em status viram um só envio
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const enviar = useRef(() => {});
+  enviar.current = () => {
+    if (!M.temPendentes()) return;
+    clearTimeout(timer.current); track(false);
+    const fixar = M.comPendentes;
+    void save(d => ({ ...d, registros: fixar(d.registros) }), () => M.enviar(id));
+  };
+  useEffect(() => {
+    const sair = (e: Event) => { if (M.temPendentes()) { e.preventDefault(); enviar.current(); } };
+    const esconder = () => document.hidden && enviar.current();
+    addEventListener('beforeunload', sair); document.addEventListener('visibilitychange', esconder);
+    return () => { removeEventListener('beforeunload', sair); document.removeEventListener('visibilitychange', esconder); enviar.current(); };
+  }, [id]);
+
   if (!data) return <section>{error ? <><p className="error">{error}</p><button onClick={() => refresh()}>Tentar de novo</button></> : <p>Carregando…</p>}</section>;
-  const { registros, grupos, nivelMaior } = data;
+  const { grupos, nivelMaior } = data;
+  const registros = M.comPendentes(data.registros);
+  const mudar: Mudar = (ids, pedidos) => {
+    try {
+      const lista = pedidos(), novo = !M.temPendentes();
+      M.pedir(registros, ids, lista);
+      if (novo && M.temPendentes()) track(true);   // indicador "Salvando…" já no clique
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => enviar.current(), PAUSA);
+      setNote(''); setVersao(v => v + 1);
+    } catch (e) { setNote((e as Error).message); }
+  };
   const grupoDe = (r: M.Registro) => grupos.find(g => M.norm(g) === M.norm(r.grupo)) ?? M.SEM_GRUPO;
   const blocos = [...grupos, ...(registros.some(r => grupoDe(r) === M.SEM_GRUPO) ? [M.SEM_GRUPO] : [])];
   const escolha = (rid: string): [string, string] => testes[rid] ?? ['Lutar', 'Reflexos'];
@@ -76,7 +115,7 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
     {blocos.filter(g => !hidden.includes(g)).map(g => {
       const membros = registros.filter(r => grupoDe(r) === g);
       return <section key={g}>
-        <GroupHeader g={g} membros={membros} nivelMaior={nivelMaior} mesa={id} run={run} busy={busy} />
+        <GroupHeader g={g} membros={membros} nivelMaior={nivelMaior} temFoco={temFoco} mudar={mudar} mesa={id} />
         <Blocks screen="mesa" className="cards" resizable={false} items={membros.map(r => {
           const rid = String(r.id);
           return { key: rid, node: <article className="card">
@@ -85,16 +124,16 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
               <span className="chip">Nv {String(r.nivel || '–')} · Def <b>{String(r.defesa || '–')}</b> · {String(r.deslocamento || '–')}</span>
             </button>
             <Barra r={r} chave="vida" nome="Vida" />
-            <details><summary className="chip">Recursos{String(r.situacao).startsWith('⚠') && ' ⚠'}</summary>
+            <Collapse className="chip" title={<>Recursos{String(r.situacao).startsWith('⚠') && ' ⚠'}</>}>
               {BARRAS.map(([c, n]) => <Barra key={c} r={r} chave={c} nome={n} />)}
               {String(r.situacao).startsWith('⚠') && <p className="warn">{String(r.situacao)}</p>}
               <p className="chip">Atualizado em {String(r.atualizado || '–')}</p>
-            </details>
+            </Collapse>
             {[0, 1].map(i => {
               const p = escolha(rid)[i], t = M.teste(r, p, nivelMaior);
               return <div className="test" key={i}>
                 <Picker label={`Teste ${i + 1}`} value={p} options={M.PERICIAS.map(([n]) => n)} onChange={v => escolher(rid, i, v)} />
-                <button onClick={() => showRoll(`${r.nome} · ${p}`, t, { id, who: String(r.nome), what: p })}>{t}</button>
+                <button onClick={() => showRoll(`${r.nome} · ${p}`, t, { id, who: String(r.nome), what: p }, temFoco(r, p))}>{t}{temFoco(r, p) && ' ◎'}</button>
               </div>;
             })}
             <div className="bar">
@@ -106,78 +145,88 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
         {!membros.length && <p className="chip">Nenhum personagem neste grupo.</p>}
       </section>;
     })}
-    {aberto && <Personagem mesa={id} r={aberto} grupos={grupos} run={run} busy={busy} error={error} note={note} close={() => setOpen('')} />}
+    {aberto && <Personagem mesa={id} mudar={mudar} r={aberto} grupos={grupos} run={run} busy={busy} error={error} note={note} close={() => setOpen('')} />}
     {trees && <ArvoresDe fichaId={trees} mesa={id} onSession={onSession} close={() => setTrees('')} />}
     {manage && <Gerenciar mesa={id} data={data} run={run} busy={busy} error={error} note={note} close={() => setManage(false)} />}
   </section>;
 }
 
-/** 5 últimas rolagens da mesa e das fichas; relê a cada minuto com a tela visível. */
+/** Últimas rolagens da mesa e das fichas; relê a cada minuto com a tela visível. */
 function Historico({ ids }: { ids: string[] }) {
   const [list, setList] = useState<Roll[]>();
   const [tick, setTick] = useState(0);
+  const { prefs, set } = usePrefs();
+  const caixa = useRef<HTMLDivElement>(null);
+  const show = Number(prefs['rolls.show']) || KEEP;
   const key = ids.join();
   useEffect(() => {
     let live = true;
     const load = () => void readRolls(key.split(',')).then(r => live && setList(r));
     load();
-    const off = onLogged(load), every = setInterval(() => document.hidden || load(), 60_000);
+    // cada leitura gasta uma requisição por ficha: só repete com o painel aberto
+    const off = onLogged(load), every = setInterval(() => !document.hidden && caixa.current?.querySelector('.history.open') && load(), 60_000);
     return () => { live = false; off(); clearInterval(every); };
   }, [key, tick]);
   const time = (at: string) => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  return <details className="card history">
-    <summary><b>🎲 Últimas rolagens</b> <span className="chip">{list?.[0] ? `${list[0].who}: ${list[0].result}` : ''}</span></summary>
+  return <div ref={caixa} onClick={e => { const h = (e.target as HTMLElement).closest('.collapse-head'); h?.getAttribute('aria-expanded') === 'false' && setTick(t => t + 1); }}><Collapse className="card history" title={<><b>🎲 Últimas rolagens</b> <span className="chip">{list?.[0] ? `${list[0].who}: ${list[0].result}` : ''}</span></>}>
     {!list && <p className="chip">Carregando…</p>}
     {list?.length === 0 && <p className="chip">Nenhuma rolagem registrada ainda.</p>}
-    <ol>{list?.map(r => <li key={r.at + r.who + r.what}>
-      <b>{String(r.result)}</b><span>{r.who || 'Sem nome'}<small>{r.what}</small></span><time dateTime={r.at}>{time(r.at)}</time></li>)}</ol>
+    <div className="field"><span>Mostrar</span>
+      <Picker label="Quantas rolagens mostrar" value={String(show)} onChange={v => set({ 'rolls.show': v })}
+        options={[1, 3, 5, 8, KEEP].map(n => ({ value: String(n), label: `Últimas ${n}` }))} /></div>
+    <ol>{list?.slice(0, show).map(r => <li key={r.at + r.who + r.what}>
+      <b>{String(r.result)}</b><span>{r.who || 'Sem nome'}<small>{r.what}</small>{r.dice && <small className="breakdown">{r.dice} = {String(r.result)}</small>}</span><time dateTime={r.at}>{time(r.at)}</time></li>)}</ol>
     <button onClick={() => setTick(tick + 1)}>⟳ Atualizar</button>
-  </details>;
+  </Collapse></div>;
 }
 
 /** Cabeçalho do grupo com teste para todos de uma vez. */
-function GroupHeader({ g, membros, nivelMaior, mesa, run, busy }: { g: string; membros: M.Registro[]; nivelMaior: number; mesa: string; run: Run; busy: boolean }) {
+function GroupHeader({ g, membros, nivelMaior, temFoco, mesa, mudar }: { g: string; membros: M.Registro[]; nivelMaior: number; temFoco: (r: M.Registro, p: string) => boolean; mesa: string; mudar: Mudar }) {
   const [rolls, setRolls] = useState<(Rolled & { nome: string })[]>();
+  const [ver, setVer] = useState(true);
+  const [teste, setTeste] = useState('');
   const [p, setP] = useState('Percepção');
   const [cmd, setCmd] = useState('');
   const fichas = membros.filter(r => sheetId(String(r.id))).map(r => String(r.id));
   return <>
     <h3 className="group">{g} <span className="pill">{membros.length}</span></h3>
-    {membros.length > 0 && <details><summary className="chip">Ações do grupo</summary>
+    {membros.length > 0 && <Collapse className="chip" title="Ações do grupo">
       <div className="test"><Picker label={`Teste do grupo ${g}`} value={p} options={M.PERICIAS.map(([n]) => n)} onChange={setP} />
         <button onClick={() => {
-          const all = membros.map(r => { const expr = M.teste(r, p, nivelMaior); return { nome: String(r.nome), expr, ...rollDetail(expr) }; });
-          setRolls(all);
+          const all = membros.map(r => { const expr = M.teste(r, p, nivelMaior); return { nome: String(r.nome), expr, ...rollDetail(expr, Math.random, temFoco(r, p)) }; });
+          setRolls(all); setTeste(p); setVer(true);
           void logRolls(mesa, all.map(x => toRoll(x.nome, `${p} (${x.expr})`, x)));
         }}>Rolar todos</button></div>
-      {rolls?.map((x, i) => <p key={i} className={x.crit ? 'roll crit' : x.fumble ? 'roll fumble' : 'roll'}>
-        🎲 {x.nome}: <b>{x.total}</b> <span className="chip">{x.detail}</span>{x.crit && ' · CRÍTICO!'}{x.fumble && ' · FALHA CRÍTICA'}</p>)}
-      <form className="test" onSubmit={e => { e.preventDefault(); run(() => M.alterarStatus(mesa, fichas, M.interpretar(cmd))); setCmd(''); }}>
+      {rolls && <Collapse className="chip" title={`Resultados: ${teste} (${rolls.length})`} open={ver} onToggle={setVer}>
+        {rolls.map((x, i) => <p key={i} className={x.crit ? 'roll crit' : x.fumble ? 'roll fumble' : 'roll'}>
+          🎲 {x.nome}: <b>{x.total}</b> <span className="chip">{x.detail}</span>{x.crit && ' · CRÍTICO!'}{x.fumble && ' · FALHA CRÍTICA'}</p>)}
+      </Collapse>}
+      <form className="test" onSubmit={e => { e.preventDefault(); mudar(fichas, () => M.interpretar(cmd)); setCmd(''); }}>
         <input value={cmd} onChange={e => setCmd(e.target.value)} placeholder="vida -5, estamina -2" aria-label={`Alterar status do grupo ${g}`} />
-        <button disabled={busy || !cmd.trim() || !fichas.length}>Aplicar a todos</button></form>
-    </details>}
+        <button disabled={!cmd.trim() || !fichas.length}>Aplicar a todos</button></form>
+    </Collapse>}
   </>;
 }
 
 interface Pop { mesa: string; run: Run; busy: boolean; error: string; note: string; close: () => void }
 
-function Personagem({ mesa, r, grupos, run, busy, error, note, close }: Pop & { r: M.Registro; grupos: string[] }) {
+function Personagem({ mesa, r, grupos, run, busy, error, note, close, mudar: enviar }: Pop & { r: M.Registro; grupos: string[]; mudar: Mudar }) {
   const id = String(r.id), real = !!sheetId(id) && !M.ehExemplo(r);
   const [cmd, setCmd] = useState('');
-  const mudar = (chave: M.Status, valor: number) => run(() => M.alterarStatus(mesa, [id], [{ chave, soma: true, valor }]));
+  const mudar = (chave: M.Status, valor: number) => enviar([id], () => [{ chave, soma: true, valor }]);
   return <Modal title={String(r.nome)} onClose={close}>
     {error && <p className="error" role="alert">{error}</p>}
     {note && <p className="note" role="status">{note}</p>}
     {real && <>
       {RAPIDOS.map(([c, n]) => <div className="quick" key={c}><Barra r={r} chave={c} nome={n} />
-        <button disabled={busy} aria-label={`Diminuir ${n}`} onClick={() => mudar(c, -1)}>−</button>
-        <button disabled={busy} aria-label={`Aumentar ${n}`} onClick={() => mudar(c, 1)}>+</button></div>)}
-      <button className="wide" aria-pressed={Number(r.inspiracao) > 0} disabled={busy} onClick={() => mudar('inspiracao', Number(r.inspiracao) > 0 ? -1 : 1)}>✦ Inspiração</button>
-      <form className="test" onSubmit={e => { e.preventDefault(); run(() => M.alterarStatus(mesa, [id], M.interpretar(cmd))); setCmd(''); }}>
+        <button aria-label={`Diminuir ${n}`} onClick={() => mudar(c, -1)}>−</button>
+        <button aria-label={`Aumentar ${n}`} onClick={() => mudar(c, 1)}>+</button></div>)}
+      <button className="wide" aria-pressed={Number(r.inspiracao) > 0} onClick={() => mudar('inspiracao', Number(r.inspiracao) > 0 ? -1 : 1)}>✦ Inspiração</button>
+      <form className="test" onSubmit={e => { e.preventDefault(); enviar([id], () => M.interpretar(cmd)); setCmd(''); }}>
         <input value={cmd} onChange={e => setCmd(e.target.value)} placeholder="vida -5, pe =3" aria-label="Alterar status" />
-        <button disabled={busy || !cmd.trim()}>Aplicar</button></form>
+        <button disabled={!cmd.trim()}>Aplicar</button></form>
     </>}
-    <Select label="Grupo" value={String(r.grupo)} options={grupos} onSave={v => run(() => M.mover(mesa, id, v))} />
+    <Select label="Grupo" value={String(r.grupo)} options={grupos} onSave={v => run(() => M.mover(mesa, id, v), d => ({ ...d, registros: d.registros.map(x => x.id === id ? { ...x, grupo: v } : x) }))} />
     <Field label="Link da ficha (troque para substituir)" value={String(r.link)} onSave={v => run(() => M.cadastrar(mesa, v, '', id))} />
     <div className="bar">
       {real && <button className="grow" disabled={busy} onClick={() => run(() => M.sincronizar(mesa, [id]))}>Reler ficha</button>}
@@ -209,7 +258,12 @@ function Gerenciar({ mesa, data, run, busy, error, note, close }: Pop & { data: 
       <Picker className="wide" name="grupo" label="Grupo" value={grupo} onChange={setGrupo} options={[{ value: '', label: 'Sem grupo' }, ...data.grupos]} />
       <button className="primary wide" disabled={busy}>Adicionar</button></form></Card>
     <Card title="Grupos">
-      {data.grupos.map(g => <div className="test" key={g}>
+      {data.grupos.map((g, i) => <div className="test" key={g}>
+        {[-1, 1].map(passo => <button key={passo} aria-label={`${passo < 0 ? 'Subir' : 'Descer'} ${g}`} disabled={!data.grupos[i + passo]} onClick={() => {
+          const ordem = [...data.grupos];
+          [ordem[i], ordem[i + passo]] = [ordem[i + passo], g];
+          run(() => M.ordenarGrupos(mesa, ordem), d => ({ ...d, grupos: ordem }));
+        }}>{passo < 0 ? '↑' : '↓'}</button>)}
         <input defaultValue={g} aria-label={`Nome do grupo ${g}`} onBlur={e => e.target.value.trim() !== g && run(() => M.renomearGrupo(mesa, g, e.target.value))} />
         <button className="danger" onClick={() => confirm(`Excluir o grupo "${g}"? Os personagens continuam na mesa.`) && run(() => M.excluirGrupo(mesa, g))}>Excluir</button>
       </div>)}

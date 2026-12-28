@@ -66,9 +66,12 @@ function App() {
     if (!id || !getToken()) return;
     let alive = true;
     setError('');
+    // Mesa já aberta antes: abre direto, para o cache aparecer mesmo sem cota
+    const chave = `ficha.cache.tipo.${id}`;
+    try { if (localStorage.getItem(chave) === 'mesa') setFound({ id, kind: 'mesa' }); } catch { /* sem armazenamento */ }
     meta(id).then(m => {
       if (!alive) return;
-      if (m.tabs.includes('BD_NPCs')) setFound({ id, kind: 'mesa' });
+      if (m.tabs.includes('BD_NPCs')) { setFound({ id, kind: 'mesa' }); try { localStorage.setItem(chave, 'mesa'); } catch { /* segue sem cache */ } }
       else if (m.tabs.includes('Ficha')) setFound({ id, kind: 'ficha' });
       else setError('Essa planilha não é uma Ficha nem a Mesa do Mestre.');
     }, e => { if (!alive) return; setError(e.message); if (!getToken()) setLogged(false); });

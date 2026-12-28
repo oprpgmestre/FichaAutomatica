@@ -70,10 +70,17 @@ export function lerBloco(bloco: Grid, titulo: string): Registro {
   d.situacao = avisos.length ? '⚠ ' + avisos.join(' · ') : 'OK';
   return d;
 }
+/** Foco (Ficha!X5) de cada ficha já lida: vem na mesma requisição dos dados. */
+export const focos = new Map<string, string>();
+/** Uma requisição por ficha; o título só é buscado quando o personagem está sem nome. */
 async function lerFicha(id: string) {
-  const info = await meta(id);
-  if (!info.tabs.includes('Ficha')) throw new Error('A planilha não tem uma aba "Ficha". É mesmo o link de uma ficha?');
-  return lerBloco((await read(id, ['Ficha!A1:U40']))[0].map(r => r.slice(1)), info.title);
+  const [g] = await read(id, ['Ficha!A1:X40']).catch(e => {
+    throw /parse range/i.test(e.message) ? new Error('A planilha não tem uma aba "Ficha". É mesmo o link de uma ficha?') : e;
+  });
+  focos.set(id, String(g[4]?.[23] ?? ''));
+  const nome = String(g[1]?.[1] ?? '').trim();
+  const titulo = !nome || /^\[.*\]$/.test(nome) ? (await meta(id)).title : nome;
+  return lerBloco(g.map(r => r.slice(1, 21)), titulo);
 }
 
 // ---------- teste: d20 + atributo d4|d6 + perícia ----------
@@ -254,15 +261,54 @@ async function escrever(fichaId: string, pedidos: Pedido[]) {
   });
   await write(fichaId, cells);
 }
-export async function alterarStatus(mesaId: string, ids: string[], pedidos: Pedido[]) {
-  const erros: string[] = [];
-  for (const id of ids) {
-    try { await escrever(id, pedidos); } catch (e) { erros.push((e as Error).message); }
+// ---------- status otimista: a tela muda na hora e o envio junta os cliques ----------
+interface Pendente { id: string; chave: Status; base: number; valor: number; soma: boolean }
+const pendentes = new Map<string, Pendente>(), enviando = new Map<string, Pendente>();
+let fila: Promise<unknown> = Promise.resolve();
+
+/** `regs` é o que está na tela (já com o que falta enviar). */
+export function pedir(regs: Registro[], ids: string[], pedidos: Pedido[]) {
+  for (const r of regs.filter(x => ids.includes(String(x.id)))) for (const p of pedidos) {
+    const k = `${r.id}|${p.chave}`, antes = pendentes.get(k), atual = Number(r[p.chave]) || 0;
+    let valor = Math.max(0, p.soma ? atual + p.valor : p.valor);
+    if (p.chave === 'inspiracao') valor = Math.min(1, valor);
+    pendentes.set(k, { id: String(r.id), chave: p.chave, base: antes?.base ?? atual, valor, soma: p.soma && (antes?.soma ?? true) });
   }
-  await sincronizar(mesaId, ids);
-  if (erros.length) throw new Error(`${erros.length} ficha(s) não alterada(s): ${erros[0]}`);
-  return `Alterado em ${ids.length} ficha(s).`;
 }
+export const temPendentes = () => pendentes.size > 0;
+export function comPendentes(regs: Registro[]) {
+  const todos = [...enviando.values(), ...pendentes.values()];
+  return todos.length ? regs.map(r => Object.assign({ ...r }, ...todos.filter(p => p.id === r.id).map(p => ({ [p.chave]: p.valor })))) : regs;
+}
+/** Separa o que há para enviar: somas vão como diferença, para não apagar o que o jogador mudou. */
+export function retirar() {
+  const lote = new Map<string, Pedido[]>(), tirados = [...pendentes];
+  pendentes.clear();
+  for (const [k, p] of tirados) {
+    enviando.set(k, p);
+    lote.set(p.id, [...(lote.get(p.id) ?? []), { chave: p.chave, soma: p.soma, valor: p.soma ? p.valor - p.base : p.valor }]);
+  }
+  return { lote, fim: () => tirados.forEach(([k, p]) => enviando.get(k) === p && enviando.delete(k)) };
+}
+/** Um envio por vez; no fim, uma única releitura das fichas alteradas. */
+export function enviar(mesaId: string): Promise<void> {
+  const { lote, fim } = retirar();
+  const vez = fila.then(async () => {
+    const erros: string[] = [];
+    try {
+      for (const [id, pedidos] of lote) {
+        try { await escrever(id, pedidos); } catch (e) { erros.push((e as Error).message); }
+      }
+      if (lote.size) await sincronizar(mesaId, [...lote.keys()]);
+    } finally { fim(); }
+    if (erros.length) throw new Error(`${erros.length} ficha(s) não alterada(s): ${erros[0]}`);
+  });
+  fila = vez.catch(() => {});
+  return vez;
+}
+
+export const ordenarGrupos = (mesaId: string, ordem: string[]) =>
+  mudarGrupos(mesaId, g => [...ordem.filter(x => g.includes(x)), ...g.filter(x => !ordem.includes(x))]);
 
 export const configurar = (mesaId: string, cell: 'B8' | 'B9', v: number) =>
   enqueue(() => put(mesaId, [{ range: `Config!${cell}`, values: [[v]] }]));
