@@ -47,6 +47,6 @@ export function NovaFicha({ aleatoria, grupos, onDone, close }: Props) {
     {grupos && <Picker className="wide" label="Grupo" value={grupo} onChange={setGrupo} options={[{ value: '', label: 'Sem grupo' }, ...grupos]} />}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="bar"><button type="button" className="grow" onClick={close}>Cancelar</button>
-      <button className="primary grow" disabled={busy}>{busy ? 'Criando…' : aleatoria ? 'Gerar e adicionar' : 'Adicionar'}</button></div>
+      <button className="primary grow" disabled={busy} aria-busy={busy}>{busy ? 'Criando…' : aleatoria ? 'Gerar e adicionar' : 'Adicionar'}</button></div>
   </form></Modal>;
 }

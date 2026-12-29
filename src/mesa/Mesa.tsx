@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { read, appRows, enqueue, saveAppRows, sheetId } from '../google/sheets';
+import { lazy, memo, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { appRows, enqueue, saveAppRows, sheetId } from '../google/sheets';
 import { useSheet } from '../useSheet';
-import { Card, Collapse, Field, Modal, Picker, Select, focado, rollDetail, useDelta, type Rolled } from '../ui';
+import { Card, Collapse, Field, Modal, Picker, SearchExpand, Select, Esqueleto, Skel, Zoom, focado, rollDetail, useDelta, type Rolled } from '../ui';
 import { showRoll } from '../Dice';
 import { track } from '../sync';
 import { usePrefs } from '../prefs';
 import { KEEP, logRolls, onLogged, readRolls, toRoll, type Roll } from '../rollLog';
-import { Arvores } from '../ficha/Arvores';
 import { NovaFicha } from '../NovaFicha';
 import { abilityKey, addAbility, addAllNoChoice, evaluate, grant, loadDb, loadFicha, planAll, type Db, type Ficha } from '../ficha/model';
 import * as M from './model';
@@ -17,6 +16,9 @@ const RAPIDOS = [['vida', 'Vida'], ...BARRAS] as const;
 type Run = (fn: () => Promise<unknown>, otimista?: (d: M.Mesa) => M.Mesa) => void;
 type Mudar = (ids: string[], pedidos: () => M.Pedido[]) => void;
 const PAUSA = 700;
+const Arvores = lazy(() => import('../ficha/Arvores').then(m => ({ default: m.Arvores })));
+const EXTRAS = 'ficha.cache.extras';
+const extrasSalvos = (): Record<string, M.Extra> => { try { return JSON.parse(localStorage.getItem(EXTRAS) ?? '{}'); } catch { return {}; } };
 
 function Barra({ r, chave, nome }: { r: M.Registro; chave: string; nome: string }) {
   const a = Number(r[chave]), max = Number(r[chave + 'Max']), p = max > 0 ? Math.max(0, Math.min(1, a / max)) : 0;
@@ -31,6 +33,9 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
   const [note, setNote] = useState('');
   const [, setVersao] = useState(0);
   const [hidden, setHidden] = useState<string[]>([]);
+  const [busca, setBusca] = useState('');
+  const [salvos] = useState(extrasSalvos);
+  const extra = (rid: string) => M.extras.get(rid) ?? salvos[rid];
   const [open, setOpen] = useState('');
   const [trees, setTrees] = useState('');
   const [manage, setManage] = useState(false);
@@ -51,12 +56,18 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
     return () => clearInterval(t);
   }, [minutos]);
 
-  // Foco: a sincronização já traz; só busca (uma vez) o de quem ainda não foi lido
-  const altos = (data?.registros ?? []).filter(r => Number(r.nivel) >= 10 && sheetId(String(r.id))).map(r => String(r.id)).join();
+  // foco e fotos: a sincronização já traz; só busca (uma vez por sessão) o de quem falta
+  const fichas = (data?.registros ?? []).map(r => String(r.id)).filter(x => sheetId(x)).sort().join();
   useEffect(() => {
-    altos && altos.split(',').filter(f => !M.focos.has(f)).forEach(f => read(f, ['Ficha!X5']).then(([g]) => { M.focos.set(f, String(g[0]?.[0] ?? '')); setVersao(v => v + 1); }, () => {}));
-  }, [altos]);
-  const temFoco = (r: M.Registro, pericia: string) => focado(M.focos.get(String(r.id)), r.nivel, M.ATRIBUTOS[M.PERICIAS.find(x => x[0] === pericia)?.[1] ?? -1]);
+    const faltam = fichas ? fichas.split(',').filter(f => !M.extras.has(f)) : [];
+    if (!faltam.length) return;
+    let live = true;
+    void Promise.allSettled(faltam.map(f => M.lerExtras(f).then(() => live && setVersao(v => v + 1)))).then(() => {
+      try { localStorage.setItem(EXTRAS, JSON.stringify({ ...salvos, ...Object.fromEntries(M.extras) })); } catch { /* sem espaço: segue sem cache */ }
+    });
+    return () => { live = false; };
+  }, [fichas]);
+  const temFoco = (r: M.Registro, pericia: string) => focado(extra(String(r.id))?.foco, r.nivel, M.ATRIBUTOS[M.PERICIAS.find(x => x[0] === pericia)?.[1] ?? -1]);
 
   // cliques seguidos em status viram um só envio
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -74,7 +85,7 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
     return () => { removeEventListener('beforeunload', sair); document.removeEventListener('visibilitychange', esconder); enviar.current(); };
   }, [id]);
 
-  if (!data) return <section>{error ? <><p className="error">{error}</p><button onClick={() => refresh()}>Tentar de novo</button></> : <p>Carregando…</p>}</section>;
+  if (!data) return error ? <section><p className="error">{error}</p><button onClick={() => refresh()}>Tentar de novo</button></section> : <Esqueleto tipo="mesa" />;
   const { grupos, nivelMaior } = data;
   const registros = M.comPendentes(data.registros);
   const mudar: Mudar = (ids, pedidos) => {
@@ -97,9 +108,17 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
     void saveAppRows(id, 'App_Testes', ['id', 'teste1', 'teste2'], old => [...old.filter(r => r[0] !== rid), [rid, ...par]]).catch(e => setNote(e.message));
   };
   const aberto = registros.find(r => r.id === open);
+  // busca: grupo que casa mostra todos; senão, só os personagens que casam
+  const termo = M.norm(busca);
+  const secoes = blocos.filter(g => !hidden.includes(g)).map(g => {
+    const membros = registros.filter(r => grupoDe(r) === g), grupo = M.norm(g).includes(termo);
+    const vistos = grupo ? membros : membros.filter(r => M.norm(r.nome).includes(termo));
+    return { g, membros, vistos, fora: !!termo && !grupo && !vistos.length };
+  });
 
   return <section className="mesa">
     <header className="bar"><h2>Mesa do Mestre</h2>
+      <SearchExpand label="Buscar grupo ou personagem" value={busca} onChange={setBusca} />
       <button onClick={() => run(() => M.sincronizar(id))} disabled={busy}>{busy ? 'Sincronizando…' : '⟳ Atualizar fichas'}</button>
       <button onClick={() => setManage(true)}>⚙ Gerenciar</button>
       <button onClick={() => setNova('ficha')}>✚ Nova ficha</button>
@@ -108,21 +127,26 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
       onDone={async (ficha, grupo) => { setNote(await M.cadastrar(id, `https://docs.google.com/spreadsheets/d/${ficha}/edit`, grupo)); await refresh(); }} />}
     {error && <p className="error" role="alert">{error}</p>}
     {note && <p className="note" role="status">{note}</p>}
-    <Historico ids={[id, ...registros.map(r => String(r.id)).filter(x => sheetId(x))]} />
+    <Historico chave={[id, ...fichas ? fichas.split(',') : []].join()} />
     {blocos.length > 1 && <div className="chips">{blocos.map(g => <button key={g} aria-pressed={!hidden.includes(g)}
       onClick={() => setHidden(hidden.includes(g) ? hidden.filter(x => x !== g) : [...hidden, g])}>{g}</button>)}</div>}
     {!registros.length && <p>Nenhum personagem na mesa. Adicione fichas em Gerenciar.</p>}
-    {blocos.filter(g => !hidden.includes(g)).map(g => {
-      const membros = registros.filter(r => grupoDe(r) === g);
-      return <section key={g}>
+    {!!termo && secoes.every(s => s.fora) && <p className="chip" role="status">Nada encontrado para “{busca}”.</p>}
+    {secoes.map(({ g, membros, vistos, fora }) => {
+      return <section key={g} hidden={fora}>
         <GroupHeader g={g} membros={membros} nivelMaior={nivelMaior} temFoco={temFoco} mudar={mudar} mesa={id} />
-        <Blocks screen="mesa" className="cards" resizable={false} items={membros.map(r => {
-          const rid = String(r.id);
+        <Blocks screen={termo ? 'mesa-busca' : 'mesa'} className="cards" resizable={false} items={vistos.map(r => {
+          const rid = String(r.id), ferido = Number(r.vidaMax) > 0 && Number(r.vida) / Number(r.vidaMax) <= .5;
+          const foto = extra(rid)?.fotos[ferido ? 1 : 0];
           return { key: rid, node: <article className="card">
+            <div className="who">
+            {foto ? <Zoom className={ferido ? 'avatar hurt' : 'avatar'} src={foto} alt={`foto de ${r.nome}`} />
+              : <span className={ferido ? 'avatar hurt' : 'avatar'} aria-hidden>🏴‍☠️</span>}
             <button className="title" onClick={() => setOpen(rid)}>
               <b>{Number(r.inspiracao) > 0 && '✦ '}{String(r.nome)}</b>
               <span className="chip">Nv {String(r.nivel || '–')} · Def <b>{String(r.defesa || '–')}</b> · {String(r.deslocamento || '–')}</span>
             </button>
+            </div>
             <Barra r={r} chave="vida" nome="Vida" />
             <Collapse className="chip" title={<>Recursos{String(r.situacao).startsWith('⚠') && ' ⚠'}</>}>
               {BARRAS.map(([c, n]) => <Barra key={c} r={r} chave={c} nome={n} />)}
@@ -152,21 +176,20 @@ export function Mesa({ id, onOpen, onSession }: { id: string; onOpen: (id: strin
 }
 
 /** Últimas rolagens da mesa e das fichas; relê a cada minuto com a tela visível. */
-function Historico({ ids }: { ids: string[] }) {
+const Historico = memo(function Historico({ chave }: { chave: string }) {
   const [list, setList] = useState<Roll[]>();
   const [tick, setTick] = useState(0);
   const { prefs, set } = usePrefs();
   const caixa = useRef<HTMLDivElement>(null);
   const show = Number(prefs['rolls.show']) || KEEP;
-  const key = ids.join();
   useEffect(() => {
     let live = true;
-    const load = () => void readRolls(key.split(',')).then(r => live && setList(r));
+    const load = () => void readRolls(chave.split(',')).then(r => live && setList(r));
     load();
     // cada leitura gasta uma requisição por ficha: só repete com o painel aberto
     const off = onLogged(load), every = setInterval(() => !document.hidden && caixa.current?.querySelector('.history.open') && load(), 60_000);
     return () => { live = false; off(); clearInterval(every); };
-  }, [key, tick]);
+  }, [chave, tick]);
   const time = (at: string) => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   return <div ref={caixa} onClick={e => { const h = (e.target as HTMLElement).closest('.collapse-head'); h?.getAttribute('aria-expanded') === 'false' && setTick(t => t + 1); }}><Collapse className="card history" title={<><b>🎲 Últimas rolagens</b> <span className="chip">{list?.[0] ? `${list[0].who}: ${list[0].result}` : ''}</span></>}>
     {!list && <p className="chip">Carregando…</p>}
@@ -178,7 +201,7 @@ function Historico({ ids }: { ids: string[] }) {
       <b>{String(r.result)}</b><span>{r.who || 'Sem nome'}<small>{r.what}</small>{r.dice && <small className="breakdown">{r.dice} = {String(r.result)}</small>}</span><time dateTime={r.at}>{time(r.at)}</time></li>)}</ol>
     <button onClick={() => setTick(tick + 1)}>⟳ Atualizar</button>
   </Collapse></div>;
-}
+});
 
 /** Cabeçalho do grupo com teste para todos de uma vez. */
 function GroupHeader({ g, membros, nivelMaior, temFoco, mesa, mudar }: { g: string; membros: M.Registro[]; nivelMaior: number; temFoco: (r: M.Registro, p: string) => boolean; mesa: string; mudar: Mudar }) {
@@ -285,8 +308,9 @@ function ArvoresDe({ fichaId, mesa, onSession, close }: { fichaId: string; mesa:
   }, onSession);
   const [note, setNote] = useState('');
   const run = (fn: () => Promise<unknown>, list: (d: { f: Ficha; db: Db }) => any[]) => void save(d => ({ ...d, f: grant(d.f, list(d)) }), async () => { setNote(String(await fn())); await M.sincronizar(mesa, [fichaId]); });
-  if (!data) return <Modal title="Árvores de habilidades" onClose={close}><p className={error ? 'error' : ''}>{error || 'Carregando…'}</p></Modal>;
-  return <Arvores f={data.f} db={data.db} busy={busy} status={{ error, note }} close={close}
+  const espera = <Modal title="Árvores de habilidades" onClose={close}>{error ? <p className="error">{error}</p> : <Skel h={360} />}</Modal>;
+  if (!data) return espera;
+  return <Suspense fallback={espera}><Arvores f={data.f} db={data.db} busy={busy} status={{ error, note }} close={close}
     add={key => run(() => addAbility(fichaId, key), d => evaluate(d.f, d.db).items.filter((i: any) => abilityKey(i) === key))}
-    addAll={() => run(() => addAllNoChoice(fichaId), d => planAll(d.f, d.db))} />;
+    addAll={() => run(() => addAllNoChoice(fichaId), d => planAll(d.f, d.db))} /></Suspense>;
 }

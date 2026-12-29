@@ -45,6 +45,12 @@ test('401 renova o token e repete a chamada', async () => {
 test('no máximo 3 leituras ao mesmo tempo', async () => {
   let agora = 0, pico = 0;
   vi.stubGlobal('fetch', async () => { pico = Math.max(pico, ++agora); await new Promise(r => setTimeout(r, 5)); agora--; return json({ valueRanges: [{}] }); });
-  await Promise.all(Array.from({ length: 10 }, () => read('x', ['A1'])));
+  await Promise.all(Array.from({ length: 10 }, (_, i) => read('x', [`A${i + 1}`])));
   expect(pico).toBe(3);
+});
+test('leituras idênticas simultâneas viram uma requisição', async () => {
+  let n = 0;
+  vi.stubGlobal('fetch', async () => { n++; return json({ valueRanges: [{}] }); });
+  await Promise.all([read('x', ['B1']), read('x', ['B1'])]);
+  expect(n).toBe(1);
 });

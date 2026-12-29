@@ -16,11 +16,7 @@ button:disabled{opacity:.5;cursor:default;transform:none}
 .error{color:var(--red)}
 .stat{display:grid;grid-template-columns:1fr auto 72px 48px auto;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}
 .stat input{width:72px;text-align:center;padding:0}
-.stat progress{grid-column:1/-1;width:100%;height:10px;accent-color:var(--acc)}
 .star{grid-column:2/-1;justify-self:end;font-size:22px;color:var(--acc)}
-.row{display:flex;flex-wrap:wrap;gap:4px 12px;width:100%;text-align:left;padding:12px;margin-bottom:8px;background:var(--panel);align-items:center}
-.row b{flex:1}
-.row span{color:var(--muted)}
 input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--panel2);min-height:44px;padding:0 12px;min-width:0}
 textarea{padding:10px 12px;resize:vertical;width:100%;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
 .wide{width:100%;margin-bottom:8px}
@@ -59,8 +55,8 @@ textarea{padding:10px 12px;resize:vertical;width:100%;max-width:100%;overflow-wr
 .rich,.note{min-width:0;overflow-wrap:anywhere}.card{overflow-wrap:break-word}
 .player{width:100%;border:0;border-radius:10px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.gallery img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
-.gallery button{width:100%;margin-top:4px}
+.gallery .zoom img{aspect-ratio:1;border-radius:8px}
+.gallery .card>button{width:100%;margin-top:4px}
 dialog{width:min(560px,calc(100vw - 16px));max-height:92dvh;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--text)}
 dialog.full{width:min(1100px,calc(100vw - 16px));height:92dvh}
 dialog::backdrop{background:#000a}
@@ -85,7 +81,7 @@ dialog.full:has(.canvas){width:100vw;max-width:none;height:100dvh;max-height:100
 .canvas .react-flow__handle{top:50%;left:50%;right:auto;transform:translate(-50%,-50%);min-width:0;min-height:0;width:1px;height:1px;border:0}
 .find{position:absolute;z-index:5;top:8px;left:8px;right:8px;max-width:520px;margin:0 auto}
 .find>div{display:flex;gap:6px}
-.find input{flex:1;min-width:0;min-height:44px}
+.find input{min-height:44px}
 .find button{min-height:44px;font-size:13px}
 .find ul{list-style:none;margin:4px 0 0;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
 .find li button{width:100%;text-align:left;border:0;background:none}
@@ -242,7 +238,7 @@ main:has(.ficha){max-width:1200px}
 .saved .card{margin:0;text-align:left;min-height:52px;min-width:0;overflow-wrap:anywhere}
 .saved>button:last-child{min-width:44px}
 .ficha .canvas{flex:none;height:clamp(320px,62dvh,720px);margin-bottom:8px}
-@media(max-width:599px){.find>div{flex-wrap:wrap}.find input{flex:1 0 100%}.find>div>button{flex:1}}
+@media(max-width:599px){.find>div{flex-wrap:wrap}.find>div>button{flex:1}}
 /* dropdown próprio e escolhas */
 .picker{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;min-width:0;padding:0 12px;text-align:left;background:var(--panel2)}
 .picker>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -345,3 +341,34 @@ body:has(.top.dock) .sync{bottom:calc(96px + env(safe-area-inset-bottom))}
 .resist button{min-height:32px;min-width:32px;padding:0}
 .resist>p{margin:0;color:var(--text);overflow-wrap:anywhere}
 .history>.collapse-head{display:flex;gap:8px;align-items:center;text-align:left}
+
+/* esqueletos, progresso, fotos ampliáveis e busca que expande */
+.skel,button.zoom.loading{background:linear-gradient(90deg,var(--panel) 30%,var(--panel2) 50%,var(--panel) 70%) 0/300% 100%;animation:skel 1.2s linear infinite}
+.skel{border:1px solid var(--line);border-radius:12px;margin-bottom:8px}
+.skel.round{flex:none;width:52px;height:52px;border-radius:50%}
+.cards>.skel,.blocks>.skel{margin:0}
+@keyframes skel{from{background-position:100% 0}to{background-position:0 0}}
+button[aria-busy=true]::before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+button.zoom{display:block;padding:0;min-height:0;border:0;background-color:transparent;box-shadow:none;overflow:hidden}
+.zoom img{display:block;width:100%;height:100%;object-fit:cover}
+button.zoom.avatar{flex:none;width:52px;height:52px;border:2px solid var(--acc)}
+button.zoom.avatar.hurt{border-color:var(--red)}
+button.zoom.portrait{width:100%;border-radius:10px}
+button.zoom.portrait.loading{min-height:240px}
+.zoom.portrait img{height:auto;max-height:320px;object-fit:contain}
+.gallery button.zoom{margin:0;aspect-ratio:1;border-radius:8px}
+dialog.lightbox{width:100vw;max-width:none;height:100dvh;max-height:none;border:0;border-radius:0;background:#000e}
+dialog.lightbox>img{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:90vw;max-height:90dvh;object-fit:contain}
+dialog.lightbox>button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;width:44px;padding:0}
+.seek{display:flex;gap:6px;align-items:center;min-width:0}
+.seek>button{flex:none;width:44px;padding:0}
+.seek.seek>input{flex:none;width:0;min-width:0;padding:0;border-width:0;opacity:0;transition:width .22s,opacity .22s,padding .22s}
+.seek.seek.open>input{width:min(240px,55vw);padding:0 12px;border-width:1px;opacity:1}
+.find .seek{flex:1}
+.find .seek.seek.open>input{flex:1;width:auto}
+@media(max-width:599px){.find .seek.open{flex:1 0 100%}}
+.mesa .who .title{flex:1;min-width:0}
+@media(prefers-reduced-motion:reduce){.skel,button.zoom.loading{animation:none}.seek.seek>input{transition:none}}
+.blocks>.skel{grid-column:1/-1}
+.mesa>header h2{flex:1 1 140px}
+.mesa>header .seek.seek.open>input{width:150px}

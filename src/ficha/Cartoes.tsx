@@ -1,13 +1,13 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react';
 import * as sync from '../sync';
-import { Field, Modal } from '../ui';
-import { Mapa, resumo } from './Arvores';
+import { Field, Modal, Skel } from '../ui';
 import { Grade, SLOTS } from './Grade';
 import { vacate } from './grade';
-import { addAbility, addAllNoChoice, createItem, deleteCard, grant, moveToTop, planAll, useAbility, abilityKey, evaluate, noChoice, ITEM_CELLS, str, type NewItem } from './model';
+import { addAbility, addAllNoChoice, createItem, deleteCard, grant, moveToTop, planAll, useAbility, abilityKey, evaluate, noChoice, resumo, ITEM_CELLS, str, type NewItem } from './model';
 import type { Ctx } from './FichaView';
 
 const LABEL = { name: 'Nome', desc: 'Descrição', efeito: 'Efeito', especial: 'Especial', qtd: 'Quantidade', dano: 'Dano', nivel: 'Nível', peso: 'Peso (kg)' } as const;
+const Mapa = lazy(() => import('./Arvores').then(m => ({ default: m.Mapa })));
 const has = (q: string, ...t: string[]) => t.join(' ').toLowerCase().includes(q.toLowerCase());
 
 export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
@@ -15,11 +15,11 @@ export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
   const free = useMemo(() => noChoice(e).length, [e]);
   return <>
     <p className="chip">{resumo(e)}</p>
-    <Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key), d => grant(d, e.items.filter((i: any) => abilityKey(i) === key)))} own={(a, close) => <div className="bar">
+    <Suspense fallback={<Skel h={420} />}><Mapa f={f} db={db} busy={busy} status={status} add={key => run(() => addAbility(id, key), d => grant(d, e.items.filter((i: any) => abilityKey(i) === key)))} own={(a, close) => <div className="bar">
       <button className="primary" disabled={busy} onClick={() => run(() => useAbility(id, f, a))}>Usar</button>
       <button disabled={busy} onClick={() => run(() => moveToTop(id, 'hab', a.row, a.name))}>Levar ao topo</button>
       <button className="danger" disabled={busy} onClick={() => { if (confirm(`Apagar a habilidade "${a.name}"?`)) { close(); run(() => deleteCard(id, 'hab', a.row, a.name)); } }}>Apagar</button>
-    </div>} />
+    </div>} /></Suspense>
     {free > 0 && <button className="wide" disabled={busy} onClick={() => run(() => addAllNoChoice(id), d => grant(d, planAll(f, db)))}>{busy ? 'Gravando…' : `Pegar todas sem escolha (${free})`}</button>}
   </>;
 }

@@ -70,14 +70,21 @@ export function lerBloco(bloco: Grid, titulo: string): Registro {
   d.situacao = avisos.length ? '⚠ ' + avisos.join(' · ') : 'OK';
   return d;
 }
-/** Foco (Ficha!X5) de cada ficha já lida: vem na mesma requisição dos dados. */
-export const focos = new Map<string, string>();
+/** Foco (Ficha!X5) e fotos (Extras!C30 saudável, C32 ferido) das fichas lidas nesta sessão. */
+export interface Extra { foco: string; fotos: [string, string] }
+export const extras = new Map<string, Extra>();
+const guardar = (id: string, foco: Value | undefined, img: Grid) =>
+  extras.set(id, { foco: String(foco ?? ''), fotos: [String(img[0]?.[0] ?? ''), String(img[2]?.[0] ?? '')] });
+export async function lerExtras(id: string) {
+  const [x, img] = await read(id, ['Ficha!X5', 'Extras!C30:C32']);
+  guardar(id, x[0]?.[0], img);
+}
 /** Uma requisição por ficha; o título só é buscado quando o personagem está sem nome. */
 async function lerFicha(id: string) {
-  const [g] = await read(id, ['Ficha!A1:X40']).catch(e => {
-    throw /parse range/i.test(e.message) ? new Error('A planilha não tem uma aba "Ficha". É mesmo o link de uma ficha?') : e;
+  const [g, img] = await read(id, ['Ficha!A1:X40', 'Extras!C30:C32']).catch(e => {
+    throw /parse range/i.test(e.message) ? new Error('A planilha não tem as abas "Ficha" e "Extras". É mesmo o link de uma ficha?') : e;
   });
-  focos.set(id, String(g[4]?.[23] ?? ''));
+  guardar(id, g[4]?.[23], img);
   const nome = String(g[1]?.[1] ?? '').trim();
   const titulo = !nome || /^\[.*\]$/.test(nome) ? (await meta(id)).title : nome;
   return lerBloco(g.map(r => r.slice(1, 21)), titulo);

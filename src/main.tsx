@@ -6,6 +6,7 @@ import { loadUser } from './google/drive';
 import { activity, meta, sheetId } from './google/sheets';
 import { SyncStatus } from './SyncStatus';
 import { Dice } from './Dice';
+import { Esqueleto } from './ui';
 import { track } from './sync';
 import { FichaView } from './ficha/FichaView';
 import { Mesa } from './mesa/Mesa';
@@ -66,13 +67,17 @@ function App() {
     if (!id || !getToken()) return;
     let alive = true;
     setError('');
-    // Mesa já aberta antes: abre direto, para o cache aparecer mesmo sem cota
+    // já aberta antes: abre direto, sem gastar outra leitura (e o cache aparece mesmo sem cota)
     const chave = `ficha.cache.tipo.${id}`;
-    try { if (localStorage.getItem(chave) === 'mesa') setFound({ id, kind: 'mesa' }); } catch { /* sem armazenamento */ }
+    const lembrar = (kind: 'ficha' | 'mesa') => { setFound({ id, kind }); try { localStorage.setItem(chave, kind); } catch { /* segue sem cache */ } };
+    try {
+      const salvo = localStorage.getItem(chave);
+      if (salvo === 'mesa' || salvo === 'ficha') return setFound({ id, kind: salvo });
+    } catch { /* sem armazenamento */ }
     meta(id).then(m => {
       if (!alive) return;
-      if (m.tabs.includes('BD_NPCs')) { setFound({ id, kind: 'mesa' }); try { localStorage.setItem(chave, 'mesa'); } catch { /* segue sem cache */ } }
-      else if (m.tabs.includes('Ficha')) setFound({ id, kind: 'ficha' });
+      if (m.tabs.includes('BD_NPCs')) lembrar('mesa');
+      else if (m.tabs.includes('Ficha')) lembrar('ficha');
       else setError('Essa planilha não é uma Ficha nem a Mesa do Mestre.');
     }, e => { if (!alive) return; setError(e.message); if (!getToken()) setLogged(false); });
     return () => { alive = false; };
@@ -91,6 +96,7 @@ function App() {
     {logged && !id && <Home key={session} onSession={onSession} />}
     <PrefsProvider id={logged && kind ? id : ''}>
       {logged && id && <div className="bar"><button onClick={() => history.length > 1 ? history.back() : (location.hash = '')}>← Voltar</button>{kind && <Tools id={id} ficha={kind === 'ficha'} />}</div>}
+    {logged && id && !kind && !error && <Esqueleto tipo="ficha" />}
     {/* mantém a tela montada se a sessão expirar */}
     {kind === 'ficha' && <FichaView key={id + session} id={id} onSession={onSession} />}
     {kind === 'mesa' && <Mesa key={id + session} id={id} onOpen={x => { location.hash = x; }} onSession={onSession} />}

@@ -4,6 +4,7 @@ import { changeLinks, loadLinks, type Link } from './google/drive';
 import { meta, SessionError, sheetId } from './google/sheets';
 import { Icon } from './icons';
 import { NovaFicha } from './NovaFicha';
+import { Esqueleto } from './ui';
 
 const KINDS = [['ficha', 'ficha', 'Fichas'], ['mesa', 'mesa', 'Mesas']] as const;
 
@@ -60,11 +61,11 @@ export function Home({ onSession }: { onSession: () => void }) {
       <label className="field"><span>Link da {adding}</span><input name="link" autoFocus placeholder="https://docs.google.com/spreadsheets/d/…" /></label>
       <div className="bar">
         <button type="button" className="grow" onClick={() => setAdding(undefined)}>Cancelar</button>
-        <button className="primary grow" disabled={busy}>{busy ? 'Conferindo…' : 'Adicionar e abrir'}</button>
+        <button className="primary grow" disabled={busy} aria-busy={busy}>{busy ? 'Conferindo…' : 'Adicionar e abrir'}</button>
       </div>
     </form>}
     {error && <p className="error" role="alert">{error}</p>}
-    {!links && <p className="chip">Carregando suas planilhas…</p>}
+    {!links && <Esqueleto tipo="lista" />}
     {links?.length === 0 && <p className="chip">Nenhuma planilha salva nesta conta ainda.</p>}
     {KINDS.map(([kind, , title]) => {
       const list = links?.filter(l => l.kind === kind) ?? [];

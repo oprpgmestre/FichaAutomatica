@@ -31,10 +31,12 @@ const liberar = () => { ativas--; espera.shift()?.(); };
 
 /** o indicador "Salvando…" escuta todas as gravações */
 export const activity = { on: (_active: boolean) => {} };
+// leituras idênticas em andamento viram uma só; qualquer gravação descarta as antigas
+const emVoo = new Map<string, Promise<Grid[]>>();
 async function call<T>(path: string, body?: unknown, retry = true): Promise<T> {
   if (!body) return request<T>(path, body, retry);
-  activity.on(true);
-  try { return await request<T>(path, body, retry); } finally { activity.on(false); }
+  activity.on(true); emVoo.clear();
+  try { return await request<T>(path, body, retry); } finally { emVoo.clear(); activity.on(false); }
 }
 
 async function request<T>(path: string, body?: unknown, retry = true): Promise<T> {
@@ -81,10 +83,17 @@ export async function meta(id: string) {
 }
 
 /** Várias faixas em uma única chamada. */
-export async function read(id: string, ranges: string[]): Promise<Grid[]> {
+export function read(id: string, ranges: string[]): Promise<Grid[]> {
   const q = ranges.map(r => 'ranges=' + encodeURIComponent(r)).join('&');
-  const r = await call<{ valueRanges: { values?: Grid }[] }>(`${id}/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&${q}`);
-  return r.valueRanges.map(v => v.values ?? []);
+  const path = `${id}/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&${q}`;
+  let p = emVoo.get(path);
+  if (!p) {
+    const nova: Promise<Grid[]> = call<{ valueRanges: { values?: Grid }[] }>(path).then(r => r.valueRanges.map(v => v.values ?? []));
+    const fim = () => { if (emVoo.get(path) === nova) emVoo.delete(path); };
+    nova.then(fim, fim);
+    emVoo.set(path, p = nova);
+  }
+  return p;
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -110,8 +119,9 @@ export async function tabs(id: string): Promise<Record<string, Tab>> {
 
 /** Abas próprias do app (App_*): criadas na primeira gravação. */
 export async function appRows(id: string, tab: string): Promise<Grid> {
-  const t = await tabs(id);
-  return t[tab] ? (await read(id, [`${tab}!A2:F`]))[0] : [];
+  // uma requisição só: aba que ainda não existe responde "Unable to parse range"
+  try { return (await read(id, [`${tab}!A2:F`]))[0]; }
+  catch (e) { if (/parse range/i.test((e as Error).message)) return []; throw e; }
 }
 export const saveAppRows = (id: string, tab: string, header: string[], change: (rows: Grid) => Grid) => enqueue(async () => {
   if (!(await tabs(id))[tab]) await batch(id, [{ addSheet: { properties: { title: tab } } }]);

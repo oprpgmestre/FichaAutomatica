@@ -1,3 +1,4 @@
+import { ATRIBUTOS, norm } from '../mesa/model';
 import { batch, ConflictError, enqueue, grid, put, read, tabs, write, type Grid, type Value } from '../google/sheets';
 import { rg_avaliar_, rg_montarBanco_, rg_norm_ } from '../rules/regras';
 
@@ -56,7 +57,8 @@ const DB = {
 };
 export type Db = Record<keyof typeof DB, { h: Value[]; rows: Grid }>;
 const cache = new Map<string, Promise<Db>>();
-export const clearDb = () => cache.clear();
+const resistencias = new Map<string, Promise<Grid>>();
+export const clearDb = () => { cache.clear(); resistencias.clear(); };
 export function loadDb(id: string): Promise<Db> {
   let p = cache.get(id);
   if (!p) {
@@ -282,11 +284,51 @@ export const addAllNoChoice = (id: string) => enqueue(async () => {
 export const dadosDe = (dano: string) => /\d*d\d+(\s*[+-]\s*(\d*d\d+|\d+))*/i.exec(dano)?.[0].replace(/\s/g, '').toLowerCase() ?? '';
 
 /** Resistência da raça na aba "Res raças" da planilha Dados (link em Utils!B31). */
-export async function resistenciaDaRaca(id: string, raca: string) {
-  const [[link]] = await read(id, ['Utils!B31']);
-  const dados = /\/d\/([\w-]{15,})/.exec(str(link?.[0]))?.[1];
+export async function resistenciaDaRaca(link: string, raca: string) {
+  const dados = /\/d\/([\w-]{15,})/.exec(link)?.[1];
   if (!dados) throw new Error('Falta o link da planilha Dados (⚙ Configurações).');
-  const [linhas] = await read(dados, ["'Res raças'!A2:B"]);
+  let p = resistencias.get(dados);
+  if (!p) {
+    resistencias.set(dados, p = read(dados, ["'Res raças'!A2:B"]).then(r => r[0]));
+    p.catch(() => resistencias.delete(dados));
+  }
   const limpo = (v: unknown) => str(v).toLowerCase();
-  return linhas.filter(l => limpo(l[0]) === limpo(raca)).map(l => str(l[1])).filter(Boolean).join(' · ');
+  return (await p).filter(l => limpo(l[0]) === limpo(raca)).map(l => str(l[1])).filter(Boolean).join(' · ');
 }
+
+/** Título curto das árvores (fica aqui para o canvas poder carregar sob demanda). */
+export const resumo = (e: ReturnType<typeof evaluate>) => `Nível ${String(e.ctx.nivel)}${e.ctx.fruta ? ` · ${e.ctx.pontosSobra} pt de Akuma` : ''}`;
+
+// ---------- atalho p<atributo> nos efeitos: "pforça -2" vale para todas as perícias de Força ----------
+// Quem soma os efeitos é a planilha (BONUS_TEXTO), então o atalho entra na fórmula do total de cada perícia.
+const ATALHO = new RegExp(`\\bp(${ATRIBUTOS.map(norm).join('|')})\\b`);
+export const usaAtalho = (efeito: string) => ATALHO.test(norm(efeito));
+/** [coluna do total (1 = A), coluna do nome, linha do atributo, última perícia] */
+const PERICIAS_FICHA = [...[[9, 13], [14, 18], [19, 21], [22, 25]].map(r => [3, 'B', r[0], r[1]] as const),
+  ...[[9, 15], [16, 20], [21, 27]].map(r => [20, 'U', r[0], r[1]] as const)];
+const semAcento = (x: string, s: string) => ['a:áàâã', 'e:éê', 'i:í', 'o:óôõ', 'u:ú', 'c:ç']
+  .reduce((f, par) => `REGEXREPLACE(${f}${s}"[${par.slice(2)}]"${s}"${par[0]}")`, `LOWER(${x})`);
+/** Fórmula com o termo do atalho; `undefined` se não é a fórmula esperada. Usa o separador que a planilha já usa. */
+export function comAtalho(formula: string, nome: string, linha: number) {
+  if (!formula.includes('BONUS_TEXTO(')) return undefined;
+  if (formula.includes('"p"&')) return formula;
+  const s = formula.includes(';') ? ';' : ',';
+  return `${formula}+BONUS_TEXTO(${semAcento('$I$31', s)}${s}${semAcento(`"p"&$${nome}$${linha}`, s)})`;
+}
+export const instalarAtalho = (id: string) => enqueue(async () => {
+  const [r, t] = await Promise.all([grid(id, 'Ficha!A9:U27', 'sheets.data.rowData.values.userEnteredValue.formulaValue'), tabs(id)]);
+  const linhas = r.sheets[0].data[0].rowData ?? [];
+  let achadas = 0;
+  const trocas: object[] = [];
+  for (const [col, nome, cabeca, ultima] of PERICIAS_FICHA)
+    for (let row = cabeca + 1; row <= ultima; row++) {
+      const atual: string = linhas[row - 9]?.values?.[col - 1]?.userEnteredValue?.formulaValue ?? '';
+      const nova = comAtalho(atual, nome, cabeca);
+      if (nova) achadas++;
+      if (nova && nova !== atual) trocas.push({ updateCells: { range: range(t.Ficha.sheetId, row, col, 1, 1), fields: 'userEnteredValue',
+        rows: [{ values: [{ userEnteredValue: { formulaValue: nova } }] }] } });
+    }
+  if (!achadas) throw new Error('Não reconheci as fórmulas das perícias; o atalho p<atributo> não foi ativado.');
+  if (trocas.length) await batch(id, trocas);
+  return trocas.length;
+});

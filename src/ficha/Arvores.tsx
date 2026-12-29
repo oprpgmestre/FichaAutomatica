@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { Background, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Modal } from '../ui';
-import { abilityKey, evaluate, noChoice, type Ability, type Db, type Ficha } from './model';
+import { Modal, SearchExpand } from '../ui';
+import { abilityKey, evaluate, noChoice, resumo, type Ability, type Db, type Ficha } from './model';
 import { HUB, layout, NODE, withOwnCards, type Placed } from './arvoreLayout';
 
 const cost = (i: any) => [i.acao, i.custo].filter((x: unknown) => x && x !== '-').join(' · ');
@@ -13,6 +13,7 @@ type Data = Placed & { found: boolean; show: (it: any, el: Element) => void; hid
 function Skill({ data }: NodeProps<Node<Data>>) {
   const { it, found, show, hide } = data, timer = useRef(0);
   const stop = () => { clearTimeout(timer.current); hide(); };
+  useEffect(() => () => clearTimeout(timer.current), []);
   return <div className={`node ${it.status}${found ? ' found' : ''}`}
     onPointerEnter={ev => ev.pointerType === 'mouse' && show(it, ev.currentTarget)}
     onPointerDown={ev => { const el = ev.currentTarget; if (ev.pointerType !== 'mouse') timer.current = window.setTimeout(() => show(it, el), 450); }}
@@ -34,8 +35,6 @@ function Root() {
   return <div className="flow-root"><Handle type="source" position={Position.Right} isConnectable={false} /></div>;
 }
 const TYPES = { skill: Skill, title: Title, root: Root };
-
-export const resumo = (e: ReturnType<typeof evaluate>) => `Nível ${String(e.ctx.nivel)}${e.ctx.fruta ? ` · ${e.ctx.pontosSobra} pt de Akuma` : ''}`;
 
 type Status = { error: string; note: string };
 /** `own`: ações sobre um cartão que o personagem já tem (usar, levar ao topo, apagar). */
@@ -93,9 +92,9 @@ export function Mapa({ f, db, busy, status, add, own }: MapProps) {
   return <>
     <div className="canvas">
       <form className="find" onSubmit={ev => { ev.preventDefault(); if (open && hits[active]) focus(hits[active]); }}>
-        <div><input type="search" placeholder="Buscar habilidade" aria-label="Buscar habilidade" value={q} onKeyDown={keys}
+        <div><SearchExpand label="Buscar habilidade" value={q} onKeyDown={keys}
           role="combobox" aria-expanded={open} aria-controls="sugestoes" aria-autocomplete="list" aria-activedescendant={open && hits[active] ? `sugestao-${active}` : undefined}
-          onChange={ev => { setQ(ev.target.value); setActive(0); setShut(false); }} />
+          onChange={v => { setQ(v); setActive(0); setShut(false); }} />
           <button type="button" aria-pressed={old} onClick={() => setOld(!old)}>Mostrar antigas</button>
           <button type="button" aria-pressed={crew} onClick={() => setCrew(!crew)}>Todos os laços</button></div>
         {open && <ul id="sugestoes" role="listbox">{hits.map((n, i) => <li key={n.id} role="presentation"><button type="button" role="option" tabIndex={-1} id={`sugestao-${i}`}

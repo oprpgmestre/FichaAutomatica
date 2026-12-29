@@ -163,3 +163,59 @@ export function Modal({ title, onClose, wide, children }: { title: string; onClo
     <div className="sheet"><div className="bar"><h2>{title}</h2><button onClick={onClose} aria-label="Fechar">✕</button></div>{children}</div>
   </dialog>;
 }
+
+/** Marcador com o tamanho do conteúdo final, para a tela não saltar quando os dados chegam. */
+export const Skel = ({ h, className = '' }: { h?: number; className?: string }) => <div className={`skel ${className}`} style={{ height: h }} />;
+const varios = (n: number, h: number) => Array.from({ length: n }, (_, i) => <Skel key={i} h={h} />);
+export function Esqueleto({ tipo, linhas = 3 }: { tipo: 'ficha' | 'mesa' | 'lista'; linhas?: number }) {
+  return <div role="status" aria-label="Carregando" className={tipo === 'ficha' ? 'ficha' : tipo === 'mesa' ? 'mesa' : undefined}>
+    {tipo === 'ficha' && <>
+      <div className="who"><Skel className="round" /><div className="grow"><Skel h={22} /><Skel h={18} /></div></div>
+      <Skel h={57} /><Skel h={24} />
+      <div className="bento"><div className="blocks"><Skel h={320} />{varios(3, 66)}</div><div className="blocks">{varios(4, 130)}</div></div>
+    </>}
+    {tipo === 'mesa' && <><Skel h={44} /><Skel h={58} /><Skel h={24} /><div className="cards">{varios(6, 290)}</div></>}
+    {tipo === 'lista' && varios(linhas, 52)}
+  </div>;
+}
+
+/** Foto que abre ampliada ao tocar. */
+export function Zoom({ src, alt, className = '' }: { src: string; alt: string; className?: string }) {
+  const [pronta, setPronta] = useState('');
+  const [open, setOpen] = useState(false);
+  const fim = () => setPronta(src);
+  return <>
+    <button type="button" className={`zoom ${pronta === src ? '' : 'loading '}${className}`} aria-label={`Ampliar ${alt}`} onClick={() => setOpen(true)}>
+      <img src={src} alt={alt} referrerPolicy="no-referrer" onLoad={fim} onError={fim} /></button>
+    {open && <Lightbox src={src} alt={alt} close={() => setOpen(false)} />}
+  </>;
+}
+/** <dialog> nativo: fica acima dos pop-ups e fecha com Esc. */
+function Lightbox({ src, alt, close }: { src: string; alt: string; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return <dialog ref={ref} className="lightbox" aria-label={alt} onClose={e => { e.stopPropagation(); close(); }} onCancel={e => e.stopPropagation()}
+    onClick={e => { e.stopPropagation(); if (!(e.target instanceof HTMLImageElement)) close(); }}>
+    <img src={src} alt={alt} referrerPolicy="no-referrer" />
+    <button type="button" aria-label="Fechar">✕</button>
+  </dialog>;
+}
+
+type SearchProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { label: string; value: string; onChange: (v: string) => void };
+/** Lupa que vira campo de busca; recolhe ao perder o foco se estiver vazio. */
+export function SearchExpand({ label, value, onChange, onKeyDown, ...props }: SearchProps) {
+  const [focus, setFocus] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const open = focus || !!value;
+  return <div className={open ? 'seek open' : 'seek'}>
+    <button type="button" aria-label={label} aria-expanded={open} onMouseDown={e => e.preventDefault()} onClick={() => input.current?.focus()}>🔍</button>
+    <input {...props} ref={input} type="search" placeholder={label} aria-label={label} value={value} tabIndex={open ? 0 : -1}
+      onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onChange={e => onChange(e.target.value)}
+      onKeyDown={e => {
+        onKeyDown?.(e);
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault(); e.stopPropagation();   // não fecha o pop-up de trás
+        onChange(''); e.currentTarget.blur();
+      }} />
+  </div>;
+}

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type Value, appRows, batch, enqueue, put, saveAppRows, tabs, type Grid } from '../google/sheets';
 import { imageUrl, trashFile, uploadImage } from '../google/drive';
-import { Card, Field } from '../ui';
+import { Card, Esqueleto, Field, Zoom } from '../ui';
 import { background, checkbox, loadFicha, range, rgb, str, wipe } from './model';
 import { RichText } from './RichText';
 import { Blocks } from '../blocks';
@@ -121,25 +121,37 @@ function Player({ url }: { url: string }) {
 }
 
 function Imagens({ id, set, run, f }: Pick<Ctx, 'id' | 'f' | 'set' | 'run'>) {
-  const [list, setList] = useState<Grid>([]);
+  const [list, setList] = useState<Grid>();
+  const [fase, setFase] = useState('');     // envio em andamento
+  const [saindo, setSaindo] = useState(''); // imagem sendo removida
+  const arquivo = useRef<HTMLInputElement>(null);
   const load = () => appRows(id, 'App_Imagens').then(setList);
-  useEffect(() => { void load(); }, [id]);
+  useEffect(() => { void load().catch(() => setList([])); }, [id]);
+  const ocupado = !!fase || !!saindo;
   const save = (fn: (r: Grid) => Grid) => saveAppRows(id, 'App_Imagens', ['fileId', 'nome'], fn).then(load);
   return <>
     <p className="chip">As imagens vão para o seu Drive, visíveis a quem tiver o link.</p>
-    <label className="field"><span>Enviar imagem</span><input type="file" accept="image/*" onChange={e => {
+    <button className="primary wide" disabled={ocupado} aria-busy={!!fase} onClick={() => arquivo.current?.click()}><span role="status">{fase || '⤒ Enviar imagem'}</span></button>
+    <input ref={arquivo} type="file" accept="image/*" hidden onChange={e => {
       const file = e.target.files?.[0]; e.target.value = '';
-      if (file) run(async () => { const fileId = await uploadImage(file); await save(r => [...r, [fileId, file.name]]); });
-    }} /></label>
-    <div className="gallery">{list.filter(r => r[0]).map(([fileId, name]) => {
+      if (!file) return;
+      setFase('Enviando ao Drive…');
+      run(async () => {
+        try { const fileId = await uploadImage(file); setFase('Gravando na ficha…'); await save(r => [...r, [fileId, file.name]]); } finally { setFase(''); }
+      });
+    }} />
+    {!list && <Esqueleto tipo="lista" />}
+    <div className="gallery">{list?.filter(r => r[0]).map(([fileId, name]) => {
       const url = imageUrl(String(fileId));
       return <Card key={String(fileId)}>
-        <img src={url} alt={String(name)} referrerPolicy="no-referrer" />
+        <Zoom src={url} alt={String(name)} />
         <button aria-pressed={f.at('Extras!C30') === url} onClick={() => set('Extras!C30', url)}>Saudável</button>
         <button aria-pressed={f.at('Extras!C32') === url} onClick={() => set('Extras!C32', url)}>Ferido</button>
-        <button className="danger" onClick={() => confirm('Remover da biblioteca e mandar para a lixeira do Drive?') && run(async () => {
-          await trashFile(String(fileId)); await save(r => r.filter(x => x[0] !== fileId));
-        })}>Remover</button>
+        <button className="danger" disabled={ocupado} aria-busy={saindo === fileId} onClick={() => {
+          if (!confirm('Remover da biblioteca e mandar para a lixeira do Drive?')) return;
+          setSaindo(String(fileId));
+          run(async () => { try { await trashFile(String(fileId)); await save(r => r.filter(x => x[0] !== fileId)); } finally { setSaindo(''); } });
+        }}>{saindo === fileId ? 'Removendo…' : 'Remover'}</button>
       </Card>;
     })}</div>
   </>;

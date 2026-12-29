@@ -4,12 +4,12 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { appRows, saveAppRows, type Grid, type Value } from '../google/sheets';
 import { Blocks, useLayout, type Block } from '../blocks';
 import { useSheet } from '../useSheet';
-import { Modal, focado, Card, Field, Select, useDelta, NumberInput, Picker, Collapse } from '../ui';
+import { Modal, focado, Card, Field, Select, useDelta, NumberInput, Picker, Collapse, Esqueleto, Zoom } from '../ui';
 import { expressao } from '../mesa/model';
 import { showRoll } from '../Dice';
 import { Icon, type IconName } from '../icons';
 import * as sync from '../sync';
-import { dadosDe, resistenciaDaRaca, ITEM_CELLS, loadDb, loadFicha, clearDb, rest, updatePending, num, str, type Db, type Ficha } from './model';
+import { usaAtalho, instalarAtalho, dadosDe, resistenciaDaRaca, ITEM_CELLS, loadDb, loadFicha, clearDb, rest, updatePending, num, str, type Db, type Ficha } from './model';
 import { Evolucao } from './Evolucao';
 import { Habilidades, Inventario } from './Cartoes';
 import { NOTE_CELLS, Perfil, textBlocks } from './Perfil';
@@ -40,8 +40,12 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
   sync.useSync();
   useEffect(() => sync.onSaved(id, release => void refresh().then(ok => { if (ok) release(); })), [id, refresh]);
   const recheck = useCallback(() => updatePending(id), [id]);
+  const efeito = str(data?.f.at('Ficha!I31'));
+  useEffect(() => {
+    if (usaAtalho(efeito)) void save(d => d, async () => { if (await instalarAtalho(id)) setNote('Atalho p<atributo> ativado nas fórmulas das perícias.'); });
+  }, [id, efeito]);
 
-  if (!data) return <section>{error ? <><p className="error">{error}</p><button onClick={() => refresh()}>Tentar de novo</button></> : <p>Carregando…</p>}</section>;
+  if (!data) return error ? <section><p className="error">{error}</p><button onClick={() => refresh()}>Tentar de novo</button></section> : <Esqueleto tipo="ficha" />;
   const { db } = data;
   // o que ainda está a caminho da planilha já aparece na tela
   const at = (ref: string) => sync.peek(id, ref) ?? data.f.at(ref);
@@ -67,7 +71,7 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
   return <div className={docked ? 'ficha docked' : 'ficha'}>
     <header className="top">
       <div className="who">
-        {avatar ? <img className={hurt ? 'avatar hurt' : 'avatar'} src={avatar} alt="" referrerPolicy="no-referrer" /> : <span className="avatar" aria-hidden>🏴‍☠️</span>}
+        {avatar ? <Zoom className={hurt ? 'avatar hurt' : 'avatar'} src={avatar} alt="foto do personagem" /> : <span className="avatar" aria-hidden>🏴‍☠️</span>}
         <div className="grow">
           <h2>{name && !name.startsWith('[') ? name : 'Sem nome'} <span className="level">Nv {String(f.at('Ficha!D28'))}</span></h2>
           <div className="tags">{['I3', 'K3', 'M3', 'P3', 'S3'].map(c => str(f.at(`Ficha!${c}`))).filter(Boolean).map(c => <span className="pill" key={c}>{c}</span>)}</div>
@@ -94,7 +98,7 @@ export function FichaView({ id, onSession }: { id: string; onSession: () => void
 }
 
 /** Resistência da raça (planilha Dados) + extras do jogador (aba App_Resist). */
-function Resistencias({ id, raca, run }: { id: string; raca: string; run: Ctx['run'] }) {
+function Resistencias({ id, raca, link, run }: { id: string; raca: string; link: string; run: Ctx['run'] }) {
   const [daRaca, setRaca] = useState('');
   const [erro, setErro] = useState('');
   const [extra, setExtra] = useState<Grid>([]);
@@ -102,9 +106,9 @@ function Resistencias({ id, raca, run }: { id: string; raca: string; run: Ctx['r
   useEffect(() => {
     let live = true;
     setRaca(''); setErro('');
-    if (raca) resistenciaDaRaca(id, raca).then(t => live && setRaca(t), e => live && setErro(e.message));
+    if (raca) resistenciaDaRaca(link, raca).then(t => live && setRaca(t), e => live && setErro(e.message));
     return () => { live = false; };
-  }, [id, raca]);
+  }, [link, raca]);
   const load = () => appRows(id, 'App_Resist').then(setExtra);
   useEffect(() => { void load().catch(() => {}); }, [id]);
   const change = (fn: (r: Grid) => Grid) => {
@@ -134,7 +138,8 @@ function Jogo({ id, f, db, set, run }: Ctx) {
   const [appNotes, setAppNotes] = useState<Grid>([]);
   const needNotes = editing || pins.some(p => p.startsWith('a:'));
   const loadNotes = () => appRows(id, 'App_Notas').then(setAppNotes).catch(() => {});
-  useEffect(() => { if (needNotes) void loadNotes(); }, [id, needNotes, f]);
+  // f.cards só muda quando a planilha é relida (f é um objeto novo a cada desenho)
+  useEffect(() => { if (needNotes) void loadNotes(); }, [id, needNotes, f.cards]);
 
   // tudo o que pode ser fixado na tela principal
   const pinnable: Record<string, { label: string; node: ReactNode }> = {};
@@ -154,18 +159,21 @@ function Jogo({ id, f, db, set, run }: Ctx) {
 
   const items: Block[] = [
     { key: 'retrato', node: <Card><Field label="Nome do personagem" value={name} onSave={v => set('Ficha!B2', v)} />
-      {url ? <img className="portrait" src={url} alt={hurt ? 'Ferido' : 'Saudável'} referrerPolicy="no-referrer" /> : <p className="chip">Defina as imagens em Perfil ▸ Imagens.</p>}</Card> },
+      {url ? <Zoom className="portrait" src={url} alt={hurt ? 'Ferido' : 'Saudável'} /> : <p className="chip">Defina as imagens em Perfil ▸ Imagens.</p>}</Card> },
     ...STATUS.map((label, i): Block => ({ key: label, node: <Stat label={label} tone={TONE[i]} now={num(f.at(`Ficha!K${9 + i}`))} max={num(f.at(`Ficha!L${9 + i}`))}
       onSet={n => set(`Ficha!K${9 + i}`, n)} /> })),
     { key: 'inspiracao', size: 2, node: <Card title={<><Icon name="inspiracao" /> Inspiração</>}><button className="star" aria-pressed={inspired} onClick={() => set('Ficha!K14', inspired ? 0 : 1)}>{inspired ? '★' : '☆'}</button></Card> },
-    { key: 'defesa', size: 2, node: <Card title={<><Icon name="defesa" /> Defesa</>}><b className="big">{String(f.at('Ficha!I16'))}</b><Resistencias id={id} raca={str(f.at('Utils!B4'))} run={run} /></Card> },
+    { key: 'defesa', size: 2, node: <Card title={<><Icon name="defesa" /> Defesa</>}><b className="big">{String(f.at('Ficha!I16'))}</b><Resistencias id={id} raca={str(f.at('Utils!B4'))} link={str(f.at('Utils!B31'))} run={run} /></Card> },
     { key: 'desloc', size: 2, node: <Card title={<><Icon name="desloc" /> Desloc.</>}><b className="big">{String(f.at('Ficha!K16'))}</b></Card> },
     { key: 'descanso', node: <button className="primary wide" onClick={() => confirm('Descansar? Vida, Estamina, Slot e PE voltam ao máximo.') && run(() => rest(id, f))}><Icon name="descanso" /> Descansar</button> },
     { key: 'dano', node: <Card title={<><Icon name="dado" /> Dano</>}>
-      {SLOTS.slice(0, 2).map(([hand, cell]) => {
-        const item = f.items.find(i => i.name === str(f.at(`Ficha!${cell}`))), expr = dadosDe(str(item?.dano));
-        return <button className="wide" key={cell} disabled={!expr} onClick={() => item && showRoll(`Dano · ${item.name}`, expr, { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}>
-          {hand}: {item ? <><b>{item.name}</b> {str(item.dano) || 'sem dano'}</> : 'vazia'}</button>;
+      {SLOTS.slice(0, 2).map(([hand, cell], n) => {
+        // dano real = dados da arma × nível, já calculado pela planilha (Ficha!I26 e L26)
+        const item = f.items.find(i => i.name === str(f.at(`Ficha!${cell}`))), real = str(f.at(`Ficha!${['I26', 'L26'][n]}`));
+        const stale = !!item && [cell, `O${item.row + 4}`, `M${item.row + 4}`].some(c => sync.peek(id, `Ficha!${c}`) !== undefined);
+        const expr = stale ? '' : dadosDe(real), semNivel = /^0d/.test(expr);
+        return <button className="wide" key={cell} disabled={!expr || semNivel} onClick={() => item && showRoll(`Dano · ${item.name}`, expr, { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}>
+          {hand}: {item ? <><b>{item.name}</b> {stale ? '…' : semNivel ? 'defina o nível do item' : real || 'sem dano'}</> : 'vazia'}</button>;
       })}
     </Card> },
     { key: 'teste', node: <Card title={<><Icon name="dado" /> Teste de perícia</>}>
