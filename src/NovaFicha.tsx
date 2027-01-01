@@ -1,8 +1,9 @@
 /** Cria uma ficha: copia o modelo pelo próprio Google (leva scripts e fórmulas) e recebe o link da cópia. */
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { meta, sheetId } from './google/sheets';
 import { changeLinks } from './google/drive';
-import { aleatorizar } from './ficha/aleatoria';
+import { aleatorizar, CAMPOS, nomes, regra, trilhasDa } from './ficha/aleatoria';
+import { loadDb, type Db } from './ficha/model';
 import { Modal, Picker } from './ui';
 
 const MODELO = String(import.meta.env.VITE_FICHA_MODELO ?? '');
@@ -16,6 +17,23 @@ export function NovaFicha({ aleatoria, grupos, onDone, close }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const molde = idDe(modelo);
+  // ficha aleatória: as opções vêm da base que a cópia colada enxerga
+  const [link, setLink] = useState('');
+  const [db, setDb] = useState<Db>();
+  const [nivel, setNivel] = useState('1');
+  const [sel, setSel] = useState(['', '', '', '', '']);
+  const [otimizada, setOtimizada] = useState(false);
+  const alvo = aleatoria ? idDe(link) : '';
+  useEffect(() => {
+    let live = true;
+    setDb(undefined);
+    if (alvo) loadDb(alvo).then(d => live && nomes(d, 'Classes').length && setDb(d)).catch(() => {});
+    return () => { live = false; };
+  }, [alvo]);
+  const comTrilha = !!db && Number(nivel) >= regra(db, 'trilha_nivel_min');
+  const escolha = (i: number, label: string, options: string[]) => <div className="field" key={label}><span>{label}</span><Picker className="wide" label={label} value={sel[i]} disabled={!db}
+    onChange={v => setSel(s => s.map((x, j) => j === i ? v : i === 1 && j === 4 ? '' : x))}
+    options={[{ value: '', label: '🎲 Aleatória' }, ...options]} /></div>;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -26,7 +44,7 @@ export function NovaFicha({ aleatoria, grupos, onDone, close }: Props) {
     try {
       const m = await meta(id);
       if (!m.tabs.includes('Ficha') || m.tabs.includes('BD_NPCs')) throw new Error('Essa planilha não é uma ficha.');
-      if (aleatoria) await aleatorizar(id, Math.min(20, Math.max(1, Number(d.get('nivel')) || 1)), String(d.get('nome')).trim());
+      if (aleatoria) await aleatorizar(id, Math.min(20, Math.max(1, Number(nivel) || 1)), String(d.get('nome')).trim(), { escolhas: sel, otimizada });
       await changeLinks(l => [...l.filter(x => x.id !== id), { id, kind: 'ficha', name: String(d.get('nome') || '').trim() || m.title }]).catch(() => {});
       await onDone(id, grupo);
       close();
@@ -39,10 +57,15 @@ export function NovaFicha({ aleatoria, grupos, onDone, close }: Props) {
     {molde ? <a className="wide linkbtn" href={`https://docs.google.com/spreadsheets/d/${molde}/copy`} target="_blank" rel="noreferrer">Copiar o modelo ↗</a>
       : <p className="chip">Informe o link do modelo para copiar.</p>}
     <p>2. Cole aqui o link da cópia.</p>
-    <label className="field"><span>Link da nova ficha</span><input name="link" required /></label>
+    <label className="field"><span>Link da nova ficha</span><input name="link" required onChange={e => setLink(e.target.value)} /></label>
     {aleatoria && <>
-      <label className="field"><span>Nível</span><input name="nivel" type="number" min={1} max={20} defaultValue={1} required /></label>
+      <label className="field"><span>Nível</span><input name="nivel" type="number" min={1} max={20} value={nivel} onChange={e => setNivel(e.target.value)} required /></label>
       <label className="field"><span>Nome (opcional)</span><input name="nome" maxLength={40} /></label>
+      {!db && <p className="chip">{alvo ? 'Lendo as opções da cópia… (se demorar, clique em “Permitir acesso” no #REF!)' : 'Cole o link para escolher; sem escolher, tudo é sorteado.'}</p>}
+      {CAMPOS.map(([label, tabela], i) => escolha(i, label, db ? nomes(db, tabela) : []))}
+      {comTrilha && escolha(4, 'Trilha', sel[1] ? trilhasDa(db, sel[1]) : [])}
+      <button type="button" className="wide" aria-pressed={otimizada} onClick={() => setOtimizada(v => !v)}>{otimizada ? '✓ ' : ''}Ficha otimizada</button>
+      {otimizada && <p className="chip">Pontos primeiro na Classe, depois na Raça e na Profissão.</p>}
     </>}
     {grupos && <Picker className="wide" label="Grupo" value={grupo} onChange={setGrupo} options={[{ value: '', label: 'Sem grupo' }, ...grupos]} />}
     {error && <p className="error" role="alert">{error}</p>}

@@ -128,31 +128,77 @@ function Imagens({ id, set, run, f }: Pick<Ctx, 'id' | 'f' | 'set' | 'run'>) {
   const load = () => appRows(id, 'App_Imagens').then(setList);
   useEffect(() => { void load().catch(() => setList([])); }, [id]);
   const ocupado = !!fase || !!saindo;
+  const alvo = useRef('');                  // imagem a substituir ('' = nova)
+  const [arrasto, setArrasto] = useState<{ de: string; para: string }>();
   const save = (fn: (r: Grid) => Grid) => saveAppRows(id, 'App_Imagens', ['fileId', 'nome'], fn).then(load);
+  const escolher = (id: string) => { alvo.current = id; arquivo.current?.click(); };
+  /** adiciona, ou troca a imagem escolhida (inclusive onde ela é a foto Saudável/Ferido) */
+  const enviar = (file?: File) => {
+    const antiga = alvo.current;
+    if (!file) return;
+    setFase('Enviando ao Drive…');
+    run(async () => {
+      try {
+        const novo = await uploadImage(file);
+        setFase('Gravando na ficha…');
+        await save(r => antiga ? r.map(x => x[0] === antiga ? [novo, file.name] : x) : [...r, [novo, file.name]]);
+        if (!antiga) return;
+        for (const cell of ['Extras!C30', 'Extras!C32']) if (f.at(cell) === imageUrl(antiga)) set(cell, imageUrl(novo));
+        await trashFile(antiga).catch(() => {});
+      } finally { setFase(''); }
+    });
+  };
+  /** nova ordem: aparece na hora e a planilha recebe em seguida */
+  const mover = (de: string, para: string) => {
+    if (de === para) return;
+    const ordenar = (rows: Grid) => {
+      const r = rows.filter(x => x[0]), a = r.findIndex(x => x[0] === de), b = r.findIndex(x => x[0] === para);
+      if (a < 0 || b < 0) return rows;
+      r.splice(b, 0, ...r.splice(a, 1));
+      return r;
+    };
+    setList(l => l && ordenar(l));
+    run(async () => { try { await save(ordenar); } catch (e) { await load(); throw e; } });
+  };
   return <>
     <p className="chip">As imagens vão para o seu Drive, visíveis a quem tiver o link.</p>
-    <button className="primary wide" disabled={ocupado} aria-busy={!!fase} onClick={() => arquivo.current?.click()}><span role="status">{fase || '⤒ Enviar imagem'}</span></button>
-    <input ref={arquivo} type="file" accept="image/*" hidden onChange={e => {
-      const file = e.target.files?.[0]; e.target.value = '';
-      if (!file) return;
-      setFase('Enviando ao Drive…');
-      run(async () => {
-        try { const fileId = await uploadImage(file); setFase('Gravando na ficha…'); await save(r => [...r, [fileId, file.name]]); } finally { setFase(''); }
-      });
-    }} />
+    <input ref={arquivo} type="file" accept="image/*" hidden onChange={e => { enviar(e.target.files?.[0]); e.target.value = ''; }} />
     {!list && <Esqueleto tipo="lista" />}
     <div className="gallery">{list?.filter(r => r[0]).map(([fileId, name]) => {
       const url = imageUrl(String(fileId));
-      return <Card key={String(fileId)}>
+      const chave = String(fileId);
+      return <Card key={chave}><div data-img={chave} className={arrasto?.para === chave && arrasto.de !== chave ? 'alvo' : arrasto?.de === chave ? 'movendo' : undefined}>
+        <button type="button" className="grip" aria-label={`Mover ${name} (arraste ou use as setas)`}
+          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setArrasto({ de: chave, para: chave }); }}
+          onPointerMove={e => {
+            const para = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-img]')?.dataset.img;
+            if (arrasto && para && para !== arrasto.para) setArrasto({ ...arrasto, para });
+          }}
+          onPointerUp={() => { if (arrasto) mover(arrasto.de, arrasto.para); setArrasto(undefined); }}
+          onPointerCancel={() => setArrasto(undefined)}
+          onKeyDown={e => {
+            const passo = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : 0;
+            const ids = (list ?? []).filter(r => r[0]).map(r => String(r[0])), vizinha = ids[ids.indexOf(chave) + passo];
+            if (passo && vizinha) { e.preventDefault(); mover(chave, vizinha); }
+          }}>⠿ Mover</button>
         <Zoom src={url} alt={String(name)} />
         <button aria-pressed={f.at('Extras!C30') === url} onClick={() => set('Extras!C30', url)}>Saudável</button>
         <button aria-pressed={f.at('Extras!C32') === url} onClick={() => set('Extras!C32', url)}>Ferido</button>
+        <button className="trocar" disabled={ocupado} aria-busy={!!fase && alvo.current === chave} onClick={() => escolher(chave)}>⇄ Trocar</button>
         <button className="danger" disabled={ocupado} aria-busy={saindo === fileId} onClick={() => {
           if (!confirm('Remover da biblioteca e mandar para a lixeira do Drive?')) return;
           setSaindo(String(fileId));
           run(async () => { try { await trashFile(String(fileId)); await save(r => r.filter(x => x[0] !== fileId)); } finally { setSaindo(''); } });
         }}>{saindo === fileId ? 'Removendo…' : 'Remover'}</button>
-      </Card>;
-    })}</div>
+      </div></Card>;
+    })}
+      {/* vaga vazia: sempre na próxima posição da grade */}
+      {list && <Card>
+        <button type="button" className="grip" aria-hidden tabIndex={-1} disabled />
+        <button type="button" className="solta" disabled={ocupado} aria-busy={!!fase && !alvo.current} aria-label="Adicionar imagem" onClick={() => escolher('')}
+          onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); alvo.current = ''; if (!ocupado) enviar(e.dataTransfer.files[0]); }}>
+          <span role="status">{(!alvo.current && fase) || '＋'}</span></button>
+      </Card>}
+    </div>
   </>;
 }

@@ -1,7 +1,9 @@
-import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { imageUrl, trashFile, uploadImage } from '../google/drive';
+import { appRows, saveAppRows } from '../google/sheets';
 import * as sync from '../sync';
 import { Field, Modal, Skel } from '../ui';
-import { Grade, SLOTS } from './Grade';
+import { Foto, Grade, SLOTS } from './Grade';
 import { vacate } from './grade';
 import { addAbility, addAllNoChoice, createItem, deleteCard, grant, moveToTop, planAll, useAbility, abilityKey, evaluate, noChoice, resumo, ITEM_CELLS, str, type NewItem } from './model';
 import type { Ctx } from './FichaView';
@@ -26,10 +28,39 @@ export function Habilidades({ id, f, run, db, busy, status }: Ctx) {
 
 const EMPTY: NewItem = { name: '', desc: '', efeito: '', especial: '', qtd: 1, dano: '', nivel: 0, peso: '' };
 
+/** Fotos dos itens: arquivo no Drive, referência (nome → id) na aba App_Itens. */
+function useFotos(id: string, run: Ctx['run']) {
+  const [fotos, setFotos] = useState<Record<string, string>>({});
+  const [enviando, setEnviando] = useState('');
+  const input = useRef<HTMLInputElement>(null), alvo = useRef('');
+  const load = () => appRows(id, 'App_Itens').then(r => setFotos(Object.fromEntries(r.filter(x => x[1]).map(x => [String(x[0]), imageUrl(String(x[1]))]))));
+  useEffect(() => { void load().catch(() => {}); }, [id]);
+  const pick = (name: string) => { if (enviando) return; alvo.current = name; input.current?.click(); };
+  const campo = <input ref={input} type="file" accept="image/*" hidden onChange={e => {
+    const file = e.target.files?.[0], name = alvo.current; e.target.value = '';
+    if (!file) return;
+    const previa = URL.createObjectURL(file);   // aparece na hora; o Drive recebe em seguida
+    setFotos(f => ({ ...f, [name]: previa })); setEnviando(name);
+    run(async () => {
+      try {
+        const fileId = await uploadImage(file);
+        let antiga = '';
+        await saveAppRows(id, 'App_Itens', ['nome', 'fileId'], rows => {
+          antiga = String(rows.find(r => r[0] === name)?.[1] ?? '');
+          return [...rows.filter(r => r[0] && r[0] !== name), [name, fileId]];
+        });
+        if (antiga) await trashFile(antiga).catch(() => {});
+      } finally { await load().catch(() => {}); URL.revokeObjectURL(previa); setEnviando(''); }
+    });
+  }} />;
+  return { fotos, enviando, pick, campo };
+}
+
 export function Inventario({ id, f, set, run }: Ctx) {
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<number>();
+  const { fotos, enviando, pick, campo } = useFotos(id, run);
   const create = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.currentTarget)) as unknown as NewItem;
@@ -59,14 +90,20 @@ export function Inventario({ id, f, set, run }: Ctx) {
       </div>
     </form></Modal>}
     <input className="wide" type="search" placeholder="Pesquisar item" value={q} onChange={e => setQ(e.target.value)} />
-    <Grade id={id} f={f} set={set} stale={cell => sync.peek(id, `Ficha!${cell}`) !== undefined} match={i => has(q, i.name, str(i.desc))} onOpen={i => setOpen(i.row)} />
+    <Grade id={id} f={f} set={set} stale={cell => sync.peek(id, `Ficha!${cell}`) !== undefined} match={i => has(q, i.name, str(i.desc))} onOpen={i => setOpen(i.row)} fotos={fotos} enviando={enviando} />
+    {campo}
     {item && <Modal title={item.name} onClose={() => setOpen(undefined)}>
       <div className="bar">{SLOTS.map(([label, cell]) => {
         const on = str(f.at(`Ficha!${cell}`)) === item.name;
         return <button key={cell} className="grow" aria-pressed={on} onClick={() => equip(cell, on)}>{label}</button>;
       })}</div>
+      <div className="item-body"><div>
       {ITEM_CELLS.filter(([k]) => k !== 'name').map(([k, off, col]) => <Field key={k} label={LABEL[k]} area={off === 2} value={item[k]}
         onSave={v => set(`Ficha!${col}${item.row + off}`, (k === 'qtd' || k === 'nivel' || k === 'peso') && v !== '' && !isNaN(Number(v)) ? Number(v) : v)} />)}
+      </div>
+        <button type="button" className="item-foto" disabled={!!enviando} aria-busy={enviando === item.name} aria-label={fotos[item.name] ? 'Trocar foto' : 'Adicionar foto'} onClick={() => pick(item.name)}>
+          <Foto url={fotos[item.name]} busy={false} /><small>{enviando === item.name ? 'Enviando…' : fotos[item.name] ? 'Trocar' : 'Adicionar'}</small></button>
+      </div>
       <div className="bar">
         <button onClick={() => { setOpen(undefined); run(() => moveToTop(id, 'item', item.row, item.name)); }}>Levar ao topo</button>
         <button className="danger" onClick={() => { if (confirm(`Apagar o item "${item.name}"?`)) { setOpen(undefined); run(() => deleteCard(id, 'item', item.row, item.name)); } }}>Apagar</button>

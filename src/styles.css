@@ -356,7 +356,7 @@ button.zoom.avatar.hurt{border-color:var(--red)}
 button.zoom.portrait{width:100%;border-radius:10px}
 button.zoom.portrait.loading{min-height:240px}
 .zoom.portrait img{height:auto;max-height:320px;object-fit:contain}
-.gallery button.zoom{margin:0;aspect-ratio:1;border-radius:8px}
+.gallery button.zoom{width:100%;margin:0;aspect-ratio:1;border-radius:8px}
 dialog.lightbox{width:100vw;max-width:none;height:100dvh;max-height:none;border:0;border-radius:0;background:#000e}
 dialog.lightbox>img{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:90vw;max-height:90dvh;object-fit:contain}
 dialog.lightbox>button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;width:44px;padding:0}
@@ -372,3 +372,35 @@ dialog.lightbox>button{position:absolute;top:calc(12px + env(safe-area-inset-top
 .blocks>.skel{grid-column:1/-1}
 .mesa>header h2{flex:1 1 140px}
 .mesa>header .seek.seek.open>input{width:150px}
+
+/* fotos dos itens */
+.foto{display:flex;align-items:center;justify-content:center;width:100%;overflow:hidden;border-radius:6px}
+.foto img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+.foto.vazia{border:1px dashed var(--line);font-size:14px;opacity:.7}
+.foto.busy{animation:pisca .8s ease-in-out infinite alternate}
+@keyframes pisca{to{opacity:.3}}
+.cellitem>.foto{flex:1 1 0;min-height:16px;max-height:60%;margin-bottom:2px}
+.slot .tile{display:flex;flex-direction:column;align-items:center;gap:2px;padding-block:4px}
+.slot .tile>.foto{height:44px}
+.item-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,45%);gap:10px;align-items:start}
+.item-foto{position:sticky;top:0;display:flex;flex-direction:column;gap:4px;align-items:center;padding:6px;height:min(68dvh,600px)}
+.item-foto>.foto{flex:1;min-height:0}
+.item-foto>.foto.vazia{font-size:28px}
+
+/* galeria: área pontilhada para enviar, reordenar arrastando */
+.gallery .card button.solta{width:100%;aspect-ratio:1;height:auto;margin:0;padding:4px;border:2px dashed var(--acc);border-radius:8px;background:color-mix(in srgb,var(--acc) 7%,transparent);font-size:28px;color:var(--acc)}
+.gallery .solta[aria-busy=true]{font-size:12px}
+.gallery .card:has(.solta){background:none;border-color:transparent;box-shadow:none}
+.gallery .grip[aria-hidden]{visibility:hidden}
+.gallery .grip{width:100%;margin-bottom:4px;touch-action:none;cursor:grab;font-size:12px}
+.gallery .trocar{width:100%;margin-top:4px;border-style:dashed}
+.gallery .card button:not(.zoom){width:100%;margin-top:4px}
+.gallery [data-img].movendo{opacity:.45}
+.gallery [data-img].alvo{outline:2px dashed var(--acc);outline-offset:3px;border-radius:8px}
+
+/* modificadores de dano */
+.mods{margin-bottom:6px;align-items:flex-end}
+.mods button{min-width:44px;font-size:13px}
+.mods button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 12px color-mix(in srgb,var(--acc) 30%,transparent)}
+.mods .field{min-width:0;margin:0}
+.mods .field input{width:100%;min-width:0}

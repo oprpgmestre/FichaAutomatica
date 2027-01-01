@@ -122,6 +122,11 @@ export function focado(foco: unknown, nivel: unknown, atributo: unknown) {
   return Number(nivel) >= 10 && !!limpo(atributo) && limpo(foco).split(/[^a-z]+/).includes(limpo(atributo));
 }
 /** crítico/falha = 20 ou 1 natural no d20. Com `foco`, o d20 é rolado de novo enquanto o natural for 2–5. */
+/** Multiplica a quantidade de dados (arredonda para baixo no fim) e soma o bônus fixo. */
+export function modDados(expr: string, mult: number, bonus = 0) {
+  const e = expr.replace(/(\d*)d(\d+)/g, (_, n, faces) => `${Math.floor(Number(n || 1) * mult)}d${faces}`);
+  return bonus ? `${e}${bonus > 0 ? '+' : ''}${bonus}` : e;
+}
 export function rollDetail(expr: string, random = Math.random, foco = false): Rolled {
   let total = 0, nat = 0; const parts: string[] = [], dice: Die[] = [];
   for (const [, sign, n, faces, flat] of expr.matchAll(/([+-]?)(?:(\d*)d(\d+)|(\d+))/g)) {

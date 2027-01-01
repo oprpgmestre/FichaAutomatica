@@ -9,9 +9,13 @@ const TAB = 'App_Grade', HEADER = ['nome', 'x', 'y', 'w', 'h'];
 
 /** x/y: ponteiro na janela; x0/y0: início na página (a rolagem não descola o item); gx/gy: onde pegou */
 interface Drag { name: string; from: string; x: number; y: number; x0: number; y0: number; gx: number; gy: number; moved: boolean }
-interface Props { id: string; f: Ficha; set: (ref: string, next: string) => void; stale: (cell: string) => boolean; match: (i: Item) => boolean; onOpen: (i: Item) => void }
+interface Props { id: string; f: Ficha; set: (ref: string, next: string) => void; stale: (cell: string) => boolean; match: (i: Item) => boolean; onOpen: (i: Item) => void; fotos: Record<string, string>; enviando: string }
 
-export function Grade({ id, f, set, stale, match, onOpen }: Props) {
+/** Foto do item; sem foto, o espaço continua visível. */
+export const Foto = ({ url, busy }: { url?: string; busy: boolean }) => <span className={`foto${url ? '' : ' vazia'}${busy ? ' busy' : ''}`}>
+  {url ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" /> : '📷'}</span>;
+
+export function Grade({ id, f, set, stale, match, onOpen, fotos, enviando }: Props) {
   const [saved, setSaved] = useState<Record<string, Box>>();
   const [drag, setDrag] = useState<Drag>();
   const last = useRef(0);
@@ -118,7 +122,7 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
       const state = over.slot === cell ? ' over' : drag?.moved ? ' ready' : '';
       return <div className={`slot${state}`} data-slot={cell} key={cell}>
         <small>{label}</small>
-        {equipped[n] ? <button key={equipped[n]} className="tile" {...handlers(equipped[n], cell)}>{equipped[n]}</button> : <span className="chip">{over.slot === cell ? 'solte aqui' : 'arraste aqui'}</span>}
+        {equipped[n] ? <button key={equipped[n]} className="tile" {...handlers(equipped[n], cell)}><Foto url={fotos[equipped[n]]} busy={enviando === equipped[n]} />{equipped[n]}</button> : <span className="chip">{over.slot === cell ? 'solte aqui' : 'arraste aqui'}</span>}
         {equipped[n] && d && (stale(cell) ? <small>Dano <b>…</b></small>
           : <small>Dano <b>{String(f.at(`Ficha!${d[0]}`)) || '—'}</b><br />base {String(f.at(`Ficha!${d[1]}`)) || '—'} · nv {String(f.at(`Ficha!${d[2]}`)) || '—'}</small>)}
       </div>;
@@ -131,7 +135,7 @@ export function Grade({ id, f, set, stale, match, onOpen }: Props) {
         return <div key={i.row} className={`cellitem${match(i) ? '' : ' dim'}${worn ? ' worn' : ''}`} style={{ gridArea: `${b.y + 1} / ${b.x + 1} / span ${b.h} / span ${b.w}`, ...h.style }}
           role="button" tabIndex={0} aria-label={worn ? `${i.name} (equipado)` : i.name} onPointerDown={h.onPointerDown} onPointerMove={h.onPointerMove} onPointerUp={h.onPointerUp}
           onPointerCancel={h.onPointerCancel} onKeyDown={h.onKeyDown}>
-          {worn && <em className="badge">Equipado</em>}<b>{i.name}</b><small>{num(i.qtd) > 1 ? `×${i.qtd} · ` : ''}{num(i.peso)} kg</small>
+          {worn && <em className="badge">Equipado</em>}<Foto url={fotos[i.name]} busy={enviando === i.name} /><b>{i.name}</b><small>{num(i.qtd) > 1 ? `×${i.qtd} · ` : ''}{num(i.peso)} kg</small>
           <button className="size" aria-label={`Mudar tamanho de ${i.name}`} onPointerDown={e => e.stopPropagation()}
             onClick={() => resize(i.name, { ...b, ...nextSize(b) })}>⤡</button>
         </div>;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { appRows, saveAppRows, type Grid, type Value } from '../google/sheets';
 import { Blocks, useLayout, type Block } from '../blocks';
 import { useSheet } from '../useSheet';
-import { Modal, focado, Card, Field, Select, useDelta, NumberInput, Picker, Collapse, Esqueleto, Zoom } from '../ui';
+import { Modal, focado, Card, Field, Select, useDelta, NumberInput, Picker, Collapse, Esqueleto, Zoom, modDados } from '../ui';
 import { expressao } from '../mesa/model';
 import { showRoll } from '../Dice';
 import { Icon, type IconName } from '../icons';
@@ -136,6 +136,7 @@ function Jogo({ id, f, db, set, run }: Ctx) {
   const { layout, editing, update } = useLayout('jogo');
   const pins = layout.x ?? [];
   const [appNotes, setAppNotes] = useState<Grid>([]);
+  const [mods, setMods] = useState({ critico: false, furtivo: false, outro: false, mult: '', bonus: '' });
   const needNotes = editing || pins.some(p => p.startsWith('a:'));
   const loadNotes = () => appRows(id, 'App_Notas').then(setAppNotes).catch(() => {});
   // f.cards só muda quando a planilha é relida (f é um objeto novo a cada desenho)
@@ -167,13 +168,26 @@ function Jogo({ id, f, db, set, run }: Ctx) {
     { key: 'desloc', size: 2, node: <Card title={<><Icon name="desloc" /> Desloc.</>}><b className="big">{String(f.at('Ficha!K16'))}</b></Card> },
     { key: 'descanso', node: <button className="primary wide" onClick={() => confirm('Descansar? Vida, Estamina, Slot e PE voltam ao máximo.') && run(() => rest(id, f))}><Icon name="descanso" /> Descansar</button> },
     { key: 'dano', node: <Card title={<><Icon name="dado" /> Dano</>}>
+      <div className="bar mods">
+        {([['critico', 'Crítico ×2'], ['furtivo', 'Furtivo ×1,5']] as const).map(([k, l]) =>
+          <button key={k} className="grow" aria-pressed={mods[k]} onClick={() => setMods(m => ({ ...m, [k]: !m[k] }))}>{l}</button>)}
+        <button aria-pressed={mods.outro} aria-expanded={mods.outro} aria-label="Modificador personalizado" onClick={() => setMods(m => ({ ...m, outro: !m.outro }))}>±</button>
+      </div>
+      {mods.outro && <div className="bar mods">
+        {([['mult', 'Multiplicar dados', '1'], ['bonus', 'Bônus no total', '0']] as const).map(([k, l, ph]) => <label className="field grow" key={k}><span>{l}</span>
+          <input type="number" step={k === 'mult' ? .5 : 1} min={k === 'mult' ? 0 : undefined} placeholder={ph} value={mods[k]} onChange={e => setMods(m => ({ ...m, [k]: e.target.value }))} /></label>)}
+      </div>}
       {SLOTS.slice(0, 2).map(([hand, cell], n) => {
         // dano real = dados da arma × nível, já calculado pela planilha (Ficha!I26 e L26)
         const item = f.items.find(i => i.name === str(f.at(`Ficha!${cell}`))), real = str(f.at(`Ficha!${['I26', 'L26'][n]}`));
         const stale = !!item && [cell, `O${item.row + 4}`, `M${item.row + 4}`].some(c => sync.peek(id, `Ficha!${c}`) !== undefined);
-        const expr = stale ? '' : dadosDe(real), semNivel = /^0d/.test(expr);
-        return <button className="wide" key={cell} disabled={!expr || semNivel} onClick={() => item && showRoll(`Dano · ${item.name}`, expr, { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}>
-          {hand}: {item ? <><b>{item.name}</b> {stale ? '…' : semNivel ? 'defina o nível do item' : real || 'sem dano'}</> : 'vazia'}</button>;
+        const base = stale ? '' : dadosDe(real), semNivel = /^0d/.test(base);
+        // "±" desligado ignora o que foi digitado
+        const mult = (mods.critico ? 2 : 1) * (mods.furtivo ? 1.5 : 1) * (mods.outro && mods.mult !== '' ? Math.max(0, Number(mods.mult)) : 1);
+        const expr = base && !semNivel ? modDados(base, mult, mods.outro ? Math.trunc(Number(mods.bonus)) || 0 : 0) : base;
+        const nome = [mods.critico && 'crítico', mods.furtivo && 'furtivo'].filter(Boolean).join(' + ');
+        return <button className="wide" key={cell} disabled={!expr || semNivel} onClick={() => item && showRoll(`Dano · ${item.name}${nome && ` (${nome})`}`, expr, { id, who: str(f.at('Ficha!B2')).replace(/^\[.*/, '') })}>
+          {hand}: {item ? <><b>{item.name}</b> {stale ? '…' : semNivel ? 'defina o nível do item' : !real ? 'sem dano' : expr !== base ? expr : real}</> : 'vazia'}</button>;
       })}
     </Card> },
     { key: 'teste', node: <Card title={<><Icon name="dado" /> Teste de perícia</>}>

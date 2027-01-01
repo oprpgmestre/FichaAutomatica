@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { focado, rollDetail } from './ui';
+import { focado, modDados, rollDetail } from './ui';
 
 describe('dados', () => {
   it('marca crítico e falha pelo d20 natural e soma modificadores', () => {
@@ -22,4 +22,10 @@ describe('Foco', () => {
     expect(focado('Vigor, Força', 9, 'Força')).toBe(false);
     expect(focado('Vigor, Força', 12, 'Agilidade')).toBe(false);
   });
+});
+
+it('crítico e furtivo multiplicam a quantidade de dados, arredondando para baixo', () => {
+  expect(modDados('3d6', 1.5)).toBe('4d6');
+  expect(modDados('3d6', 2 * 1.5)).toBe('9d6');
+  expect(modDados('6d6+1d4+2', 2, -1)).toBe('12d6+2d4+2-1');
 });
